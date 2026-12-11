@@ -169,8 +169,13 @@ fn owner_only(_path: &Path) -> std::io::Result<()> {
 
 /// Runs the [`MIGRATIONS`] `conn` has not run yet, in one transaction. A
 /// database a newer module wrote is refused, as this one does not know its
-/// tables.
+/// tables. An up-to-date one is only read [G1035; Fable's ruling, I1]: writing
+/// `user_version` again would be a synced commit that makes nothing durable.
 fn migrate(conn: &mut Connection) -> Result<(), OpenError> {
+    let version: u32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version as usize == MIGRATIONS.len() {
+        return Ok(());
+    }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let pending = MIGRATIONS
@@ -515,6 +520,26 @@ mod tests {
 
         let conn = open(&path, KEY).unwrap();
         assert_eq!(count(&conn, "a").unwrap(), 1);
+    }
+
+    /// [G1035; Fable's ruling, I1] Opening an up-to-date database writes nothing,
+    /// so the start commits and syncs nothing. The control writes the same
+    /// `user_version` again, which is what the open did before: the WAL grows.
+    #[test]
+    fn opening_an_up_to_date_chat_db_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chat.db");
+        let wal = || std::fs::metadata(dir.path().join("chat.db-wal")).unwrap().len();
+        drop(open(&path, KEY).unwrap());
+        let migrated = wal();
+
+        drop(open(&path, KEY).unwrap());
+        assert_eq!(wal(), migrated);
+
+        let conn = open(&path, KEY).unwrap();
+        conn.pragma_update(None, "user_version", MIGRATIONS.len() as u32).unwrap();
+        drop(conn);
+        assert!(wal() > migrated, "the control did not grow the WAL");
     }
 
     #[test]
