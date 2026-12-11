@@ -350,12 +350,17 @@
                 --lang rust --placement process ${floorFlag} 2>&1 | tee $out
             '';
 
+          # [G1035; Fable N1] The init row's item 7 inits four instances in one
+          # process, and chat_module runs one at a time (README, Placement). So
+          # the row is skipped, and the report says so, until lcn-conform gets
+          # its declared one-instance mode, which then replaces the skip.
           conformCheck = pkgs.runCommand "chat-module-conform" { } ''
             set -euo pipefail
             STATE_DIR=$TMPDIR/state
             mkdir -m 0700 "$STATE_DIR"
             ${lcnConform} check ${chat_module}/lib/${libName} \
               --module:chat_module \
+              --skip:init \
               --desc:${chat_module}/chat_module.lcnbd \
               --config:"$(cat ${generatedAndConfig}/conform-config-input.hex)" \
               --state-dir:"$STATE_DIR" 2>&1 | tee $out
