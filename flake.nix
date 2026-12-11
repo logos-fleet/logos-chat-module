@@ -171,13 +171,63 @@
               done
               cmp "$TMPDIR/delivery/delivery_module.lcnbd" "${./rust-lib/src/generated/delivery_module.lcnbd}"
 
+              # [G1035 (b)] DELIVERY_CONTRACT_ROOT is typed by hand in
+              # logos_module.rs; it must be the module root of the delivery_module
+              # description regenerated above from the pinned contract.
+              python3 - "$TMPDIR/delivery/delivery_module.lcnbd" "${./rust-lib/src/logos_module.rs}" <<'PY'
+              import re, sys
+
+              def dec(b, i):
+                  ib = b[i]; major = ib >> 5; ai = ib & 31; i += 1
+                  if ai < 24: n = ai
+                  elif ai == 24: n = b[i]; i += 1
+                  elif ai == 25: n = int.from_bytes(b[i:i + 2], "big"); i += 2
+                  elif ai == 26: n = int.from_bytes(b[i:i + 4], "big"); i += 4
+                  elif ai == 27: n = int.from_bytes(b[i:i + 8], "big"); i += 8
+                  else: raise SystemExit("delivery_module.lcnbd: indefinite length")
+                  if major == 0: return n, i
+                  if major == 1: return -1 - n, i
+                  if major == 2: return bytes(b[i:i + n]), i + n
+                  if major == 3: return b[i:i + n].decode(), i + n
+                  if major == 4:
+                      out = []
+                      for _ in range(n):
+                          v, i = dec(b, i); out.append(v)
+                      return out, i
+                  if major == 5:
+                      out = {}
+                      for _ in range(n):
+                          k, i = dec(b, i); v, i = dec(b, i); out[k] = v
+                      return out, i
+                  if major == 6: return dec(b, i)
+                  return {20: False, 21: True, 22: None}.get(ai, ai), i
+
+              desc, _ = dec(open(sys.argv[1], "rb").read(), 0)
+              roots = [d["root"] for d in desc["documents"] if d.get("role") == "module"]
+              if len(roots) != 1:
+                  raise SystemExit("delivery_module.lcnbd: expected one module document")
+              root = roots[0].hex() if isinstance(roots[0], bytes) else roots[0].lower()
+
+              src = open(sys.argv[2], encoding="utf-8").read()
+              m = re.search(r"const DELIVERY_CONTRACT_ROOT: \[u8; 32\] = \[([^\]]*)\];", src)
+              if not m:
+                  raise SystemExit("DELIVERY_CONTRACT_ROOT not found in rust-lib/src/logos_module.rs")
+              typed = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", m.group(1))).hex()
+              if typed != root:
+                  raise SystemExit(
+                      "DELIVERY_CONTRACT_ROOT in rust-lib/src/logos_module.rs is " + typed
+                      + ", not the root of the regenerated delivery_module.lcnbd, " + root
+                  )
+              print("DELIVERY_CONTRACT_ROOT is delivery_module's root " + root)
+              PY
+
               ${descTools} schema "$TMPDIR/delivery/delivery_module.lcnbd" \
                 | python3 -c 'import sys; sys.stdout.buffer.write(bytes.fromhex(sys.stdin.read().strip()))' \
                 > $TMPDIR/delivery/delivery_module_schema.cbor
               cmp "$TMPDIR/delivery/delivery_module_schema.cbor" "${./rust-lib/src/generated/delivery_module_schema.cbor}"
 
               # Emit canonical deterministic CBOR `configuration-declaration.cbor` and
-              # `conform-config-input.hex` (empty map `{}` config value) using the
+              # `conform-config-input.hex` (a loopback registry as the config value) using the
               # exact schema_root and subtree_root rendered into `chat_module_types.rs`.
               python3 - "$TMPDIR/chat/chat_module_types.rs" \
                         "${./contracts/chat_module_configuration.cddl}" \
@@ -245,9 +295,14 @@
               ])
               open(sys.argv[3], "wb").write(decl)
 
-              # Empty CBOR map `{}` (`0xa0`) is a valid `chat.configuration`.
+              # [IMPL; G1035] _init always starts chat, and the starter then
+              # reaches the contact registry. The conformance run names one on
+              # loopback that refuses, so a check publishes nothing to devnet.
+              cfg_value = cbor_map([
+                  ("contact_registry_url", cbor_text("http://127.0.0.1:9")),
+              ])
               cfg_input = cbor_map([
-                  ("value", cbor_bytes(b"\xa0")),
+                  ("value", cbor_bytes(cfg_value)),
                   ("value_revision", cbor_uint(1)),
                   ("schema_commitment", commitment),
               ])
