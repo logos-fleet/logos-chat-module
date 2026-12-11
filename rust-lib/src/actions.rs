@@ -1190,7 +1190,8 @@ pub(crate) fn send_message(convo_id: &str, content: &str) -> Result<u64, CoreErr
 
     let message_id = with_client(|client| client.send_message(convo_id, content.as_bytes()))??;
 
-    tracing::info!("sent {} bytes to {convo_id}", content.len());
+    // Not even the length of what a person wrote [G1035].
+    tracing::info!("sent a message to {convo_id}");
     record_sent(convo_id, content.as_bytes(), &message_id)
 }
 
@@ -1969,6 +1970,117 @@ mod tests {
         assert_eq!(
             conversations[0].name.as_ref().map(|n| n.as_str()),
             Some(planted.as_str())
+        );
+    }
+
+    /// Words planted in a group's name and description and in a message, which
+    /// no log line may hold [G1035]. Not [`PLANTED`]: the subscriber this test
+    /// installs is the process's, and other tests write that word meanwhile.
+    const LOGGED_NAME: &str = "plantedheron";
+    const LOGGED_DESC: &str = "plantedmarten";
+    const LOGGED_TEXT: &str = "plantedwren";
+
+    /// The forms a word takes in a log line: as text, and in a buffer printed
+    /// `{:?}`, `{:x?}` or as hex, which is how a library prints one. openmls
+    /// prints a group's context the `{:?}` way.
+    fn forms(word: &str) -> [String; 5] {
+        let bytes = word.as_bytes();
+        let listed =
+            |each: fn(&u8) -> String| bytes.iter().map(each).collect::<Vec<_>>().join(", ");
+        [
+            word.to_owned(),
+            listed(|byte| byte.to_string()),
+            listed(|byte| format!("{byte:x}")),
+            bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
+            bytes.iter().map(|byte| format!("{byte:02X}")).collect(),
+        ]
+    }
+
+    /// Each planted word `lines` holds, in any of its [`forms`], with the
+    /// first line that holds it.
+    fn planted_in(lines: &str) -> Vec<(&'static str, String)> {
+        [LOGGED_NAME, LOGGED_DESC, LOGGED_TEXT]
+            .into_iter()
+            .filter_map(|word| {
+                let forms = forms(word);
+                lines
+                    .lines()
+                    .find(|line| forms.iter().any(|form| line.contains(form.as_str())))
+                    .map(|line| (word, line.chars().take(400).collect()))
+            })
+            .collect()
+    }
+
+    /// Makes a group and sends a message as `create_group_conversation` and
+    /// `send_message` do, with libchat's calls on an in-process client, and
+    /// returns once that client's threads have stopped and logged all they will.
+    fn make_a_group_and_send() {
+        let registry = Registry::default();
+        let start = start_installation(Ed25519SigningKey::generate(), registry.clone()).unwrap();
+        let (mut client, events) = ChatClientBuilder::new(start.installation())
+            .transport(InProcessDelivery::new(MessageBus::default()))
+            .registration(EphemeralRegistry::new())
+            .auth(CachedAuth::new(registry, AUTH_CACHE_TTL))
+            .storage(SqliteStore::in_memory())
+            .build()
+            .unwrap();
+        let name = format!("the {LOGGED_NAME} group");
+        let desc = format!("about the {LOGGED_DESC}");
+        let text = format!("a note about {LOGGED_TEXT}");
+
+        let convo = client
+            .create_group_conversation(&[], GroupMetadata::new(&name, &desc))
+            .unwrap();
+        record_group_created(&convo, &name, &desc, None).unwrap();
+        let message_id = client.send_message(&convo, text.as_bytes()).unwrap();
+        record_sent(&convo, text.as_bytes(), &message_id).unwrap();
+
+        // What the bus hands back goes through the client's worker.
+        while events.recv_timeout(Duration::from_millis(500)).is_ok() {}
+        // Joins the worker.
+        drop(client);
+    }
+
+    /// At `trace`, through the module's own filter and line formats, a group
+    /// made and a message sent leave none of their text in any line, on either
+    /// destination [G1035].
+    ///
+    /// The control is the same run with openmls let through at `trace`, by a
+    /// filter only this test holds: it finds the group's name, so what this
+    /// test reads would show a leak. The subscriber is the process's, as the
+    /// module's is, so the client's own threads are read too.
+    #[test]
+    fn no_log_line_holds_text_a_person_wrote() {
+        use tracing_subscriber::util::SubscriberInitExt;
+        use tracing_subscriber::{reload, EnvFilter};
+
+        use crate::logging::tests::Captured;
+
+        let _display = test_display();
+        let (stderr, file) = (Captured::default(), Captured::default());
+        let (filter, handle) = reload::Layer::new(crate::logging::filter("trace"));
+        crate::logging::subscriber(filter, stderr.clone(), file.clone())
+            .try_init()
+            .expect("no other test installs the process's subscriber");
+
+        make_a_group_and_send();
+        let logged = format!("{}{}", stderr.take(), file.take());
+        let leaks = planted_in(&logged);
+
+        let control = format!("{},openmls=trace", crate::logging::filter("trace"));
+        handle.reload(EnvFilter::new(control)).unwrap();
+        make_a_group_and_send();
+        let opened = format!("{}{}", stderr.take(), file.take());
+        let seen = planted_in(&opened);
+
+        // Quiet for the tests that run on.
+        handle.reload(EnvFilter::new("off")).unwrap();
+        crate::logos_module::take_published();
+
+        assert!(leaks.is_empty(), "logged at trace: {leaks:?}");
+        assert!(
+            seen.iter().any(|(word, _)| *word == LOGGED_NAME),
+            "the control finds no group name, so the test cannot see one: {seen:?}"
         );
     }
 

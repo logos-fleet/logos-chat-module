@@ -13,7 +13,7 @@ and its inbound worker), and `chat_module` itself. The module is one of them
 because the other two are nearly silent: what they log is mostly warnings on
 paths that are already failing, so a run that merely behaves oddly would write
 little. This module reports its own lifecycle instead, and logs a
-message as a byte count and a conversation id, never as content.
+message sent by its conversation id only, never its content or its length.
 
 ## Choosing a level
 
@@ -22,13 +22,15 @@ message as a byte count and a conversation id, never as content.
 everything around them at `warn`, because the crates underneath the chat core
 have an order of magnitude more `info` sites than it does.
 
-`RUST_LOG`, read from the environment the module process inherits from its host,
-outranks the client's choice and replaces the composition outright, so a verbose
-run names every target it wants:
+One part of libchat stays at `info` above that: its GroupV3 inbound handlers
+(`libchat::conversation::group_v3::handlers`), which print a message they ignore
+whole at `debug`, where a group's name and description can be. At `error` and
+`warn` they follow the level.
 
-```
-RUST_LOG=warn,chat_module=debug,libchat=debug,logos_generic_chat=debug
-```
+`log_level` is the only thing that sets the filter. `RUST_LOG` and the rest of
+the environment are not read, so nothing outside the configuration can open
+openmls, which prints a group's context (its name and description) at `trace`
+and key material at `debug`.
 
 The level is read once, at the first `init`, and a later `init` leaves it as it
 was.

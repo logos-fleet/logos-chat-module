@@ -18,8 +18,8 @@ use chrono::Local;
 use tracing_core::{Event, Level, Subscriber};
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields, MakeWriter};
-use tracing_subscriber::layer::SubscriberExt;
-use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::layer::{Layer, SubscriberExt};
+use tracing_subscriber::registry::{LookupSpan, Registry};
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::EnvFilter;
 
@@ -64,9 +64,26 @@ const KEEP_RUNS: usize = 10;
 /// `chat_module` is one of the targets because most of a run's story is this
 /// module's own: what libchat and the generic client log is mostly warnings on
 /// failure paths, so a healthy run through them alone says little.
+///
+/// One of libchat's modules is held at `info` whatever the level [G1035]:
+/// [`HANDLERS`] prints an MLS message it ignores whole at `debug`, and a
+/// proposal that changes a group's context carries the group's name and
+/// description. The more specific directive wins in `EnvFilter`, so it holds
+/// under `libchat={level}`; below `info` it follows the level, which a cap must
+/// not raise.
 fn filter_for(level: &str) -> String {
-    format!("warn,chat_module={level},libchat={level},logos_generic_chat={level}")
+    let handlers = match level {
+        "error" | "warn" => level,
+        _ => "info",
+    };
+    format!(
+        "warn,chat_module={level},libchat={level},logos_generic_chat={level},\
+         {HANDLERS}={handlers}"
+    )
 }
+
+/// libchat's GroupV3 inbound handlers, the target [`filter_for`] caps.
+const HANDLERS: &str = "libchat::conversation::group_v3::handlers";
 
 /// The level a client may ask the chat core to log at. Anything else — absent,
 /// empty, misspelled — is [`DEFAULT_LEVEL`].
@@ -77,13 +94,41 @@ fn level_or_default(requested: &str) -> &str {
     }
 }
 
-/// `RUST_LOG` outranks the client's choice, and neither an empty nor an
-/// unparseable value is a choice: `EnvFilter` reads `""` as "enable nothing",
-/// which would silence the stack a client asked to hear.
-fn filter_from(env: Option<&str>, level: &str) -> EnvFilter {
-    env.filter(|value| !value.trim().is_empty())
-        .and_then(|value| EnvFilter::try_new(value).ok())
-        .unwrap_or_else(|| EnvFilter::new(filter_for(level)))
+/// The filter for the level a client asked for, which is its only input
+/// [G1035]: no environment variable is read, so nothing outside the
+/// configuration can enable a target this module leaves shut. openmls is one:
+/// it prints a group's context, name and description included, at `trace`, and
+/// key material at `debug`.
+pub(crate) fn filter(requested: &str) -> EnvFilter {
+    EnvFilter::new(filter_for(level_or_default(requested)))
+}
+
+/// What [`install_once`] installs: `filter` over the two destinations.
+///
+/// Two destinations rather than one writer taking both, because the lines
+/// differ: what goes to stderr is re-emitted by a host that stamps it, and what
+/// goes to the file is stamped here or not at all.
+///
+/// Field formatting still consults the ANSI setting, and the output lands in
+/// pipes and log files where escapes are noise.
+pub(crate) fn subscriber<F, E, W>(filter: F, stderr: E, file: W) -> impl Subscriber + Send + Sync
+where
+    F: Layer<Registry> + Send + Sync + 'static,
+    E: for<'w> MakeWriter<'w> + Send + Sync + 'static,
+    W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
+{
+    let to_stderr = tracing_subscriber::fmt::layer()
+        .with_writer(stderr)
+        .with_ansi(false)
+        .event_format(HostLine);
+    let to_file = tracing_subscriber::fmt::layer()
+        .with_writer(file)
+        .with_ansi(false)
+        .event_format(StampedLine);
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(to_stderr)
+        .with(to_file)
 }
 
 /// The file this module is writing, empty when none was opened.
@@ -104,8 +149,7 @@ pub(crate) fn write_line(line: &str) {
 }
 
 /// Routes `tracing` events to stderr and to this run's log file, at the level
-/// `RUST_LOG` selects, else the one the client asked for, else
-/// [`DEFAULT_LEVEL`].
+/// the client asked for, else [`DEFAULT_LEVEL`].
 ///
 /// The level is frozen here: `Once` plus `try_init` mean a second `init` changes
 /// nothing, which matches `init`'s own documented behaviour. Letting a client
@@ -113,10 +157,7 @@ pub(crate) fn write_line(line: &str) {
 /// the filter, and nothing asks for that yet.
 pub(crate) fn install_once(level: &str) {
     INSTALL.call_once(|| {
-        let filter = filter_from(
-            std::env::var("RUST_LOG").ok().as_deref(),
-            level_or_default(level),
-        );
+        let filter = filter(level);
         let selected = filter.to_string();
 
         let (run_log, opened) = match RunLog::open() {
@@ -140,26 +181,9 @@ pub(crate) fn install_once(level: &str) {
             format!("stderr and {opened}")
         };
 
-        // Two destinations rather than one writer taking both, because the lines
-        // differ: what goes to stderr is re-emitted by a host that stamps it,
-        // and what goes to the file is stamped here or not at all.
-        //
-        // Field formatting still consults the ANSI setting, and the output lands
-        // in pipes and log files where escapes are noise. `try_init` leaves an
-        // already-installed subscriber alone.
-        let to_stderr = tracing_subscriber::fmt::layer()
-            .with_writer(io::stderr)
-            .with_ansi(false)
-            .event_format(HostLine);
-        let to_file = tracing_subscriber::fmt::layer()
-            .with_writer(run_log)
-            .with_ansi(false)
-            .event_format(StampedLine);
-        let installed = tracing_subscriber::registry()
-            .with(filter)
-            .with(to_stderr)
-            .with(to_file)
-            .try_init();
+        // `try_init` leaves an already-installed subscriber alone. It also
+        // routes the `log` crate's records into `tracing`, through `filter`.
+        let installed = subscriber(filter, io::stderr, run_log).try_init();
         // Said in the module's own voice rather than through `tracing`, because
         // what it reports is whether `tracing` reaches anything at all. The
         // failure is silent otherwise: the chat core's events go on being raised
@@ -431,7 +455,7 @@ fn is_run_suffix(suffix: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io;
     use std::sync::{Arc, Mutex};
 
@@ -442,7 +466,7 @@ mod tests {
 
     /// Collects everything a subscriber writes, so a test can read the line back.
     #[derive(Clone, Default)]
-    struct Captured(Arc<Mutex<Vec<u8>>>);
+    pub(crate) struct Captured(Arc<Mutex<Vec<u8>>>);
 
     impl io::Write for Captured {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
@@ -460,6 +484,14 @@ mod tests {
 
         fn make_writer(&'a self) -> Self::Writer {
             self.clone()
+        }
+    }
+
+    impl Captured {
+        /// Everything written so far, emptying the sink.
+        pub(crate) fn take(&self) -> String {
+            let written = std::mem::take(&mut *self.0.lock().expect("sink poisoned"));
+            String::from_utf8(written).expect("the format writes text")
         }
     }
 
@@ -545,6 +577,7 @@ mod tests {
             directives(EnvFilter::new(filter_for(DEFAULT_LEVEL))),
             [
                 "chat_module=info",
+                "libchat::conversation::group_v3::handlers=info",
                 "libchat=info",
                 "logos_generic_chat=info",
                 "warn"
@@ -553,14 +586,22 @@ mod tests {
     }
 
     /// The whole ladder is available, and only the chat core's targets move: a
-    /// client asking for `trace` must not uncap the crates around it.
+    /// client asking for `trace` must not uncap the crates around it, nor lift
+    /// the handlers past `info`.
     #[test]
     fn every_level_applies_to_the_chat_core_and_nothing_else() {
-        for level in ["error", "warn", "info", "debug", "trace"] {
+        for (level, handlers) in [
+            ("error", "error"),
+            ("warn", "warn"),
+            ("info", "info"),
+            ("debug", "info"),
+            ("trace", "info"),
+        ] {
             assert_eq!(
-                directives(filter_from(None, level_or_default(level))),
+                directives(filter(level)),
                 [
                     format!("chat_module={level}"),
+                    format!("{HANDLERS}={handlers}"),
                     format!("libchat={level}"),
                     format!("logos_generic_chat={level}"),
                     "warn".to_string()
@@ -570,35 +611,34 @@ mod tests {
         }
     }
 
+    /// The cap is a filter's, not a reading of one: under `libchat=trace` the
+    /// handlers' `debug` is dropped and the rest of libchat still passes, and
+    /// openmls stays at `warn`.
+    #[test]
+    fn the_handlers_stay_at_info_under_a_trace_level() {
+        let sink = Captured::default();
+        let dispatch = Dispatch::new(subscriber(filter("trace"), sink.clone(), io::sink));
+        tracing_core::dispatcher::with_default(&dispatch, || {
+            tracing::debug!(target: HANDLERS, "handlers at debug");
+            tracing::info!(target: HANDLERS, "handlers at info");
+            tracing::trace!(target: "libchat::conversation::group_v3", "group_v3 at trace");
+            tracing::info!(target: "openmls::schedule", "openmls at info");
+            tracing::warn!(target: "openmls::schedule", "openmls at warn");
+        });
+
+        let lines = sink.take();
+        assert!(!lines.contains("handlers at debug"), "{lines}");
+        assert!(!lines.contains("openmls at info"), "{lines}");
+        for kept in ["handlers at info", "group_v3 at trace", "openmls at warn"] {
+            assert!(lines.contains(kept), "{kept} is missing: {lines}");
+        }
+    }
+
     /// A level nobody recognises is not a reason to log nothing, or everything.
     #[test]
     fn an_unusable_level_is_the_default_one() {
         for requested in ["", "verbose", "INFO", "9"] {
             assert_eq!(level_or_default(requested), DEFAULT_LEVEL);
-        }
-    }
-
-    /// The environment outranks the client, because a developer with `RUST_LOG`
-    /// set is overriding the app on purpose.
-    #[test]
-    fn rust_log_wins_over_the_clients_level() {
-        assert_eq!(
-            directives(filter_from(Some("libchat=trace"), "error")),
-            ["libchat=trace"]
-        );
-    }
-
-    /// An empty `RUST_LOG` is what an unset one looks like to a shell that
-    /// exported it anyway, and `EnvFilter` reads it as "enable nothing" — which
-    /// would silence the stack rather than leave it as the client asked.
-    #[test]
-    fn an_empty_or_unusable_rust_log_is_no_choice_at_all() {
-        for env in ["", "   ", "libchat=nonsense"] {
-            assert_eq!(
-                directives(filter_from(Some(env), "debug")),
-                directives(EnvFilter::new(filter_for("debug"))),
-                "{env:?} must leave the client's level standing"
-            );
         }
     }
 

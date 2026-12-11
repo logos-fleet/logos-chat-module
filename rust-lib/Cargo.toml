@@ -57,7 +57,8 @@ thiserror      = "2"
 # This module's own account of a run, raised on the same channel libchat uses so
 # one subscriber and one filter cover both.
 tracing            = "0.1"
-# The process's `tracing` subscriber (see `logging`); `env-filter` reads `RUST_LOG`.
+# The process's `tracing` subscriber (see `logging`); `env-filter` parses its filter,
+# which `log_level` alone sets: no environment variable is read.
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # The event and level types the subscriber's line format is written against.
 tracing-core       = "0.1"

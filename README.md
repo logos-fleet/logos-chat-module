@@ -88,8 +88,8 @@ whose every field is optional:
 | `log_level` | `error`, `warn`, `info`, `debug` or `trace`. Absent means `info`. |
 
 A value that does not check fails the start. The configuration is the only
-source of both: the module reads no environment variable for them. (`RUST_LOG`,
-which the logging library reads, still outranks `log_level`.)
+source of both: the module reads no environment variable for them, `RUST_LOG`
+included.
 
 The start opens `chat.db` in the instance's state directory and, on the first
 start, makes the module's account and keeps its key there. It waits on nothing
@@ -144,6 +144,10 @@ cannot say either.
   file's permissions only (the owner's only, mode `0600`).
 - **History after a restart.** libchat's own state is not kept, so after a
   restart the earlier conversations can be read but not written to.
+- **openmls's logs.** openmls 0.8.1 prints a group's GroupContext (its name
+  and description) at trace and key material ("private key") at debug
+  (`treesync/diff.rs:847`). chat_module never enables openmls's logs; it is
+  wrapped as it is, not patched.
 
 ## Doc-tests
 
