@@ -91,11 +91,15 @@ jobs:
       # test, so `github:logos-co/logos-chat-module{release}#lgx` in the spec builds
       # this PR/push. --continue-on-fail so the run walks every step and the report
       # is complete; the job still exits non-zero if any step failed.
+      #
+      # The network is not chat_module's to choose: each daemon's delivery_module
+      # configuration sets it (logos_module/delivery_module_configuration.cddl on
+      # logos-delivery's logos-core-module branch). For the local fleet that is
+      # cluster_id 198, num_shards 8, the boot node in static_nodes and the Store
+      # node in store_node, the values in doctests/fleet/delivery.json. The specs
+      # do not set it yet, and still call chat_module's `init`, which is gone
+      # [G1035]: they are stale.
       - name: Run doc-tests
-        env:
-          # chat_module creates its delivery node from this file instead of the
-          # specs' delivery_preset. Empty counts as unset.
-          LOGOS_CHAT_DELIVERY_CONFIG_PATH: ${{ env.NETWORK == 'local' && format('{0}/doctests/fleet/delivery.json', github.workspace) || '' }}
         run: |
           nix run github:logos-co/logos-doctest -- run \
             doctests/chat-module-exchange.test.yaml \

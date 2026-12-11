@@ -70,49 +70,69 @@ delivery's
 against an RLN-optional test build of `delivery_module`.
 Load `chat_module` via `logoscore` or Basecamp.
 
-Bring-up is `init(config)`, taking a `ChatConfig` record whose every field is
-optional: `delivery_preset` (empty or absent → `logos.test`) and `log_level`.
-What it does, and how you learn the module is ready, is on
-[`init`](https://logos-co.github.io/logos-chat-module/latest/pages/api_reference.html#init)
-in the API reference.
+### Start-up and configuration
 
-The first `init` makes the module's account and keeps its key in the instance
-directory, so the address `get_address` reports and the name `set_display_name`
-gives it outlive a restart. The key is obfuscated there, not encrypted.
+There are no lifecycle methods. The Runtime starts the module with its
+configuration ([`contracts/chat_module_configuration.cddl`](contracts/chat_module_configuration.cddl)),
+whose every field is optional:
 
-A generated client passes the record itself. From the CLI, prefix the record's
-JSON with `json:` so `logoscore call` sends it as an object:
-
-```bash
-logoscore call chat_module init 'json:{"delivery_preset":"logos.test","log_level":"debug"}'
-```
-
-Two environment variables, read at `init` from the environment the module
-process inherits from its host, point the module at other infrastructure:
-
-| Variable | Effect |
+| Field | Meaning |
 |---|---|
-| `LOGOS_CHAT_DELIVERY_CONFIG_PATH` | Path to a JSON file whose object is passed to `delivery_module`'s `createNode` as is, instead of the config built from `delivery_preset`. An unreadable file or one that is not a JSON object puts delivery in the `error` state. |
-| `LOGOS_CHAT_CONTACT_REGISTRY_URL` | Contact registry to publish to and resolve accounts from, instead of `https://devnet.chat-kc.logos.co`. |
+| `contact_registry_url` | The contact registry the account's log and key packages are published to and read from: an `http` or `https` URL. Absent means `https://devnet.chat-kc.logos.co`. |
+| `log_level` | `error`, `warn`, `info`, `debug` or `trace`. Absent means `info`. |
 
-For example, to join your own delivery nodes:
+A value that does not check fails the start. The configuration is the only
+source of both: the module reads no environment variable for them. (`RUST_LOG`,
+which the logging library reads, still outranks `log_level`.)
 
-```bash
-cat > delivery.json <<'EOF'
-{
-  "mode": "Core",
-  "preset": "logos.dev",
-  "messagingOverrides": {
-    "entry-node": ["/ip4/203.0.113.10/tcp/30303/p2p/16Uiu2HAm..."],
-    "storenode": "/ip4/203.0.113.10/tcp/30303/p2p/16Uiu2HAm..."
-  }
-}
-EOF
-LOGOS_CHAT_DELIVERY_CONFIG_PATH=$PWD/delivery.json logosctl daemon start
-```
+The start opens `chat.db` in the instance's state directory and, on the first
+start, makes the module's account and keeps its key there. It waits on nothing
+outside the machine: `get_address`, the conversation list and the messages
+answer at once, offline. Endorsing this launch's installation in the account's
+log at the contact registry, and starting libchat on it, happen after the start
+returns, and are retried until they succeed. Until then the methods that need
+libchat (creating conversations and groups, adding members, `set_display_name`,
+`get_debug_data`) answer `account-error`.
+`delivery_state_changed_event` and `status` say when delivery is online. A stop
+finishes within a few seconds, even when `delivery_module` or the registry does
+not answer.
 
-Keep the config in `delivery_module`'s layered shape (only `mode`, `preset`
-and `messagingOverrides` at the top level), so the node picks its own ports.
+Text a person wrote (a message's content, a group's name and description, a
+nickname) travels in marked payloads only. Events name a message by its `seq`,
+which `get_message` reads; `get_messages` and `list_conversations` answer a page
+at a time.
+
+### The delivery network
+
+`chat_module` does not choose the network. It uses the deployment's
+`delivery_module`, and the network is set in `delivery_module`'s own
+configuration, in the deployment: its `preset` field (`logos.dev`,
+`logos.test`, `status.prod` or `status.staging`), or, for a network of your
+own, `cluster_id`, `num_shards`, `static_nodes` or `bootstrap_enrs`, and
+`store_node`. The schema is `logos_module/delivery_module_configuration.cddl`
+on logos-delivery's `logos-core-module` branch
+([dlipicar/logos-delivery](https://github.com/dlipicar/logos-delivery/tree/logos-core-module)). Two
+people reach each other when their delivery nodes are on the same network.
+`delivery_module` v1 does not report which network it is on, so `chat_module`
+cannot say either.
+
+## Limits
+
+- **Missed group messages.** A group message missed while offline, and not in
+  what the Store node replays, is not recovered: `delivery_module` v1 has no
+  store query, so libchat's request for the messages it misses fails. A
+  `delivery_module` v2 query is the real fix.
+- **Events are metadata.** No event carries text a person wrote, but the
+  events still say who wrote to whom, and when.
+- **Value commitments.** Under a policy that retains value commitments, every
+  call with a marked payload is refused, so chat does not work.
+- **Remote routes.** A remote route is prohibited for the marked methods
+  unless the implementations support the sensitivity requirements.
+- **The key at rest.** `chat.db`'s SQLCipher key is derived from its path, so
+  it is not a secret: the account's signing key kept there is protected by the
+  file's permissions only (the owner's only, mode `0600`).
+- **History after a restart.** libchat's own state is not kept, so after a
+  restart the earlier conversations can be read but not written to.
 
 ## Doc-tests
 
@@ -138,17 +158,15 @@ nix run github:logos-co/logos-doctest -- run doctests/chat-module-exchange.test.
 
 CI runs them on a local delivery fleet rather than logos.dev, so a pull request
 does not depend on a public fleet being up: [`doctests/fleet/`](doctests/fleet/)
-starts a boot node and a Store node in docker, and
-`LOGOS_CHAT_DELIVERY_CONFIG_PATH` points every daemon's `chat_module` at them. A
+starts a boot node and a Store node in docker. The network is each daemon's
+`delivery_module` configuration (see [The delivery network](#the-delivery-network)):
+for the local fleet, its `cluster_id`, `num_shards`, `static_nodes` and
+`store_node`, the values in `doctests/fleet/delivery.json`. A
 nightly run on master joins logos.dev. Every run uses the devnet contact
-registry. To run a spec on the local fleet:
+registry.
 
-```bash
-docker compose -f doctests/fleet/docker-compose.yml up -d --wait
-LOGOS_CHAT_DELIVERY_CONFIG_PATH=$PWD/doctests/fleet/delivery.json \
-  nix run github:logos-co/logos-doctest -- run doctests/chat-module-exchange.test.yaml
-docker compose -f doctests/fleet/docker-compose.yml down
-```
+The specs are not yet brought up to the module's current start-up: they still
+call `init`, which is gone, and do not set `delivery_module`'s configuration.
 
 ## Documentation
 
