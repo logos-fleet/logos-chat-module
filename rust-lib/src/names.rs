@@ -5,7 +5,8 @@
 //! account's log and raises `display_name_changed` when the name differs.
 
 use std::collections::HashMap;
-use std::thread::{self, JoinHandle};
+use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender};
@@ -86,15 +87,14 @@ impl Names {
 
 /// Starts the worker reading the logs [`Names`] queues from `provider`. It
 /// stops once the queue's sender is dropped.
-pub(crate) fn spawn<P>(provider: P) -> (Sender<AccountAddr>, JoinHandle<()>)
+pub(crate) fn spawn<P>(provider: P, alive: &Arc<()>) -> (Sender<AccountAddr>, JoinHandle<()>)
 where
     P: AccountProvider + Send + 'static,
 {
     let (reads_tx, reads_rx) = crossbeam_channel::unbounded();
-    let handle = thread::Builder::new()
-        .name("rust-chat-names".into())
-        .spawn(move || run(AccountResolver::new(provider), reads_rx))
-        .expect("failed to spawn names thread");
+    let handle = crate::actions::spawn_held("rust-chat-names", alive, move || {
+        run(AccountResolver::new(provider), reads_rx)
+    });
     (reads_tx, handle)
 }
 
@@ -125,6 +125,7 @@ mod tests {
     use logos_generic_chat::PendingInstallation;
 
     use super::*;
+    use std::thread;
 
     /// A valid address no account published under.
     fn address() -> String {
@@ -201,7 +202,7 @@ mod tests {
         let mut provider = TestAccountProvider::default();
         provider.publish(&account.addr(), &log).unwrap();
         let saro = account.addr().to_string();
-        let (reads, worker) = spawn(provider);
+        let (reads, worker) = spawn(provider, &Arc::new(()));
         with_display_mut(|d| d.names = Names::new(reads));
 
         let deadline = Instant::now() + Duration::from_secs(5);

@@ -9,7 +9,9 @@
 //!   `connection_status_changed_event`), ensures the node is running, checks
 //!   connectivity, and drains queued topic subscriptions. A route that cannot
 //!   be opened, or that ends, is opened again after a wait [IMPL]. On
-//!   [`BootstrapCmd::Stop`] it unsubscribes and closes the `RouteSet` cleanly.
+//!   [`BootstrapCmd::Stop`] it closes the `RouteSet`, whose release ends the
+//!   subscriptions. Once the stop has begun it begins no new call: no route
+//!   request, no reconnect, no subscription [G1035; Fable M2].
 //!
 //!   Every call it makes to `delivery_module` is asynchronous, with a timeout,
 //!   and answers on the bridge's own channel [G1035]: a synchronous call has
@@ -22,7 +24,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{select, Receiver, Sender};
@@ -81,6 +83,7 @@ enum DeliveryEvent {
 }
 
 pub(crate) fn spawn_bridge(
+    alive: &Arc<()>,
     stop: Arc<AtomicBool>,
     bootstrap_rx: Receiver<BootstrapCmd>,
     inbound_tx: Sender<InboundPayload>,
@@ -90,28 +93,28 @@ pub(crate) fn spawn_bridge(
     outcomes: SendOutcomes,
     reports_tx: Sender<DeliveryReport>,
 ) -> JoinHandle<()> {
-    thread::Builder::new()
-        .name("rust-chat-bridge".into())
-        .spawn(move || {
-            run_bridge(
-                stop,
-                bootstrap_rx,
-                inbound_tx,
-                subscribe_rx,
-                subscribes,
-                delivery_handle,
-                outcomes,
-                reports_tx,
-            )
-        })
-        .expect("failed to spawn bridge thread")
+    crate::actions::spawn_held("rust-chat-bridge", alive, move || {
+        run_bridge(
+            stop,
+            bootstrap_rx,
+            inbound_tx,
+            subscribe_rx,
+            subscribes,
+            delivery_handle,
+            outcomes,
+            reports_tx,
+        )
+    })
 }
 
-pub(crate) fn spawn_events(events: Receiver<Event>, subscribes: Subscribes) -> JoinHandle<()> {
-    thread::Builder::new()
-        .name("rust-chat-events".into())
-        .spawn(move || run_events(events, subscribes))
-        .expect("failed to spawn events thread")
+pub(crate) fn spawn_events(
+    alive: &Arc<()>,
+    events: Receiver<Event>,
+    subscribes: Subscribes,
+) -> JoinHandle<()> {
+    crate::actions::spawn_held("rust-chat-events", alive, move || {
+        run_events(events, subscribes)
+    })
 }
 
 struct ActiveDelivery {
@@ -121,11 +124,11 @@ struct ActiveDelivery {
 }
 
 impl ActiveDelivery {
-    fn teardown(mut self, delivery_handle: &DeliveryClientHandle) {
+    /// [IMPL; G1035] Releasing the route ends its subscriptions without asking
+    /// `delivery_module`, which an unsubscription waits for with no bound.
+    fn teardown(self, delivery_handle: &DeliveryClientHandle) {
         delivery_handle.clear();
-        for sub in self.subs.drain(..) {
-            let _ = sub.unsubscribe();
-        }
+        drop(self.subs);
         self.route_set.close();
     }
 }
@@ -159,7 +162,13 @@ fn run_bridge(
             old.teardown(&delivery_handle);
         }
         *reconnect_at = None;
+        // [G1035; Fable M2] Once the stop has begun, no route is asked for.
+        if delivery_handle.is_closed() {
+            return;
+        }
         match connect_delivery(&event_tx, &delivery_handle) {
+            Ok(conn) if delivery_handle.is_closed() => *active = Some(conn),
+            Err(_) if delivery_handle.is_closed() => {}
             Ok(conn) => {
                 *reconnect_wait = FIRST_RECONNECT;
                 record_delivery_starting();
@@ -247,6 +256,9 @@ fn run_bridge(
             },
             default(POLL_INTERVAL) => {}
         }
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
 
         if reconnect_at.is_some_and(|at| at <= Instant::now()) && !stop.load(Ordering::SeqCst) {
             connect(&mut active, &mut reconnect_at, &mut reconnect_wait);
@@ -270,6 +282,9 @@ fn ask<Resp: Send + 'static>(
         Box<dyn FnOnce(Result<Resp, Failure>) + Send>,
     ) -> Result<PreparedCall, Failure>,
 ) {
+    if handle.is_closed() {
+        return;
+    }
     let id = handle.alloc_call_id();
     let (finished, answers) = (handle.clone(), events.clone());
     let on_done: Box<dyn FnOnce(Result<Resp, Failure>) + Send> = Box::new(move |answer| {
@@ -318,6 +333,7 @@ fn connect_delivery(
     event_tx: &Sender<DeliveryEvent>,
     delivery_handle: &DeliveryClientHandle,
 ) -> Result<ActiveDelivery, String> {
+    not_stopping(delivery_handle)?;
     let services = logos_module::current_services()
         .ok_or_else(|| "chat_module has no active runtime services".to_owned())?;
     let route_set = RouteSet::new(services)
@@ -340,7 +356,7 @@ fn connect_delivery(
         }
     };
 
-    let subs = match subscribe_all(&client, event_tx) {
+    let subs = match subscribe_all(&client, event_tx, delivery_handle) {
         Ok(subs) => subs,
         Err(e) => {
             route_set.close();
@@ -356,12 +372,22 @@ fn connect_delivery(
     })
 }
 
+/// [G1035; Fable M2] Refuses the next call once the stop has begun.
+fn not_stopping(delivery_handle: &DeliveryClientHandle) -> Result<(), String> {
+    if delivery_handle.is_closed() {
+        return Err("chat_module is stopping".to_owned());
+    }
+    Ok(())
+}
+
 fn subscribe_all(
     client: &DeliveryClient,
     event_tx: &Sender<DeliveryEvent>,
+    delivery_handle: &DeliveryClientHandle,
 ) -> Result<Vec<Subscription>, String> {
     let mut subs = Vec::with_capacity(6);
 
+    not_stopping(delivery_handle)?;
     let tx = event_tx.clone();
     subs.push(
         client
@@ -379,6 +405,7 @@ fn subscribe_all(
             })?,
     );
 
+    not_stopping(delivery_handle)?;
     let tx = event_tx.clone();
     subs.push(
         client
@@ -396,6 +423,7 @@ fn subscribe_all(
             })?,
     );
 
+    not_stopping(delivery_handle)?;
     let tx = event_tx.clone();
     subs.push(
         client
@@ -413,6 +441,7 @@ fn subscribe_all(
             })?,
     );
 
+    not_stopping(delivery_handle)?;
     let tx = event_tx.clone();
     subs.push(
         client
@@ -430,6 +459,7 @@ fn subscribe_all(
             })?,
     );
 
+    not_stopping(delivery_handle)?;
     let tx = event_tx.clone();
     subs.push(
         client
@@ -447,6 +477,7 @@ fn subscribe_all(
             })?,
     );
 
+    not_stopping(delivery_handle)?;
     let tx = event_tx.clone();
     match client.subscribe_connection_status_changed_event(
         move |ev| {

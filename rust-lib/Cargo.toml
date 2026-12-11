@@ -4,7 +4,9 @@ version  = "0.4.0"
 edition  = "2021"
 
 [lib]
-crate-type = ["cdylib"]
+# The rlib is for the tests in tests/, which drive the module through its
+# exports with a Runtime of their own.
+crate-type = ["cdylib", "rlib"]
 
 # Standalone crate. The empty table keeps cargo from adopting a workspace it
 # finds in a parent directory. resolver = "3" matches libchat's workspace (its

@@ -16,7 +16,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -93,6 +93,9 @@ struct DeliveryClientInner {
     client: Mutex<Option<DeliveryClient>>,
     in_flight: Mutex<HashMap<u64, Arc<PreparedCall>>>,
     next_call_id: AtomicU64,
+    /// [G1035; Fable M2] Set by the stop: no client is held again, and no new
+    /// call to `delivery_module` begins.
+    closed: AtomicBool,
 }
 
 /// Thread-safe handle to the active `delivery_module` consumer client plus all
@@ -107,6 +110,7 @@ impl Default for DeliveryClientHandle {
             client: Mutex::new(None),
             in_flight: Mutex::new(HashMap::new()),
             next_call_id: AtomicU64::new(1),
+            closed: AtomicBool::new(false),
         }))
     }
 }
@@ -118,8 +122,13 @@ impl fmt::Debug for DeliveryClientHandle {
 }
 
 impl DeliveryClientHandle {
+    /// Holds `client` for the sends and subscriptions, unless the stop has
+    /// begun.
     pub(crate) fn set_client(&self, client: DeliveryClient) {
-        *self.0.client.lock().unwrap_or_else(|e| e.into_inner()) = Some(client);
+        let mut held = self.0.client.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.is_closed() {
+            *held = Some(client);
+        }
     }
 
     pub(crate) fn get_client(&self) -> Option<DeliveryClient> {
@@ -128,6 +137,21 @@ impl DeliveryClientHandle {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    /// Whether the stop has begun: then no new call to `delivery_module`, nor
+    /// to the Runtime for it, begins.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.0.closed.load(Ordering::SeqCst)
+    }
+
+    /// [G1035; Fable M2] The stop's [`Self::clear`], for good.
+    pub(crate) fn close(&self) {
+        {
+            let _held = self.0.client.lock().unwrap_or_else(|e| e.into_inner());
+            self.0.closed.store(true, Ordering::SeqCst);
+        }
+        self.clear();
     }
 
     /// Detaches the client and releases all in-flight prepared calls (outside
@@ -466,7 +490,11 @@ impl Subscribes {
     }
 
     /// Subscribes `topic` with `delivery_module`, counted until it answers.
+    /// Not once the stop has begun [G1035; Fable M2].
     pub(crate) fn send(&self, topic: &str) {
+        if self.delivery.is_closed() {
+            return;
+        }
         let Ok(content_topic) = BoundedText::<1, 512>::new(topic).map(dt::ContentTopic) else {
             tracing::error!("delivery_module.subscribe: invalid content topic {topic:?}");
             return;

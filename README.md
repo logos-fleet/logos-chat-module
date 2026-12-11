@@ -70,6 +70,12 @@ delivery's
 against an RLN-optional test build of `delivery_module`.
 Load `chat_module` via `logoscore` or Basecamp.
 
+- **Placement:** in a Module Host process (`process`). One instance per process
+  at a time: the module's state is process-wide. An `_init` while another
+  instance is live, or while the last one is still stopping, fails with a
+  message that says so; once that instance's `_destroy` has returned, a new
+  `_init` works.
+
 ### Start-up and configuration
 
 There are no lifecycle methods. The Runtime starts the module with its
@@ -93,9 +99,14 @@ log at the contact registry, and starting libchat on it, happen after the start
 returns, and are retried until they succeed. Until then the methods that need
 libchat (creating conversations and groups, adding members, `set_display_name`,
 `get_debug_data`) answer `account-error`.
-`delivery_state_changed_event` and `status` say when delivery is online. A stop
-finishes within a few seconds, even when `delivery_module` or the registry does
-not answer.
+`delivery_state_changed_event` and `status` say when delivery is online.
+
+`_destroy` returns once everything the module runs has stopped, and nothing of
+it runs after. The waits between two tries are woken, so that takes
+milliseconds unless something hangs. What hangs is waited for to its own
+bound: a request to the contact registry for libchat's HTTP timeout (10 s), and
+a subscription to one of `delivery_module`'s events until `delivery_module`
+answers it or the route ends, since the Runtime sets that wait no time limit.
 
 Text a person wrote (a message's content, a group's name and description, a
 nickname) travels in marked payloads only. Events name a message by its `seq`,

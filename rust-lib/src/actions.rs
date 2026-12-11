@@ -17,7 +17,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -65,12 +65,6 @@ pub(crate) const DEFAULT_REGISTRY_URL: &str = "https://devnet.chat-kc.logos.co";
 /// How long a held account log confirms a peer's signer before re-fetching,
 /// and so how long a revoked signer can still pass.
 const AUTH_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
-
-/// How long `_destroy` waits for the stop to finish [IMPL]. Half the Runtime's
-/// default stop deadline (10 s), so a stop that cannot finish (a libchat call
-/// or a registry request stuck on the network) still leaves `_destroy` inside
-/// it [G1035].
-pub(crate) const STOP_BUDGET: Duration = Duration::from_secs(5);
 
 /// The first and the longest wait between two tries to start libchat [IMPL].
 const FIRST_RETRY: Duration = Duration::from_secs(1);
@@ -122,8 +116,13 @@ pub(crate) enum CoreError {
 /// Failure modes for [`start`], and for one try to start libchat.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum InitError {
-    #[error("chat_module already runs in this process")]
+    /// [G1035; Fable M1, M3] The chat's state is process-wide.
+    #[error("{ONE_INSTANCE}; another instance is live")]
     AlreadyRunning,
+    /// [G1035; Fable M2] A stop that has not ended: what it stops may still
+    /// hold `chat.db`.
+    #[error("{ONE_INSTANCE}; the previous instance has not finished stopping")]
+    Stopping,
     #[error("{0}")]
     Internal(String),
 }
@@ -155,8 +154,42 @@ struct Running {
     names: Option<JoinHandle<()>>,
 }
 
+/// [G1035; Fable M1, M3] The rule a second `_init` is refused by, in its
+/// message.
+pub(crate) const ONE_INSTANCE: &str = "chat_module runs one instance per process at a time";
+
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 static NEXT_INSTANCE: AtomicU64 = AtomicU64::new(1);
+
+/// [G1035; Fable M2] Set, under `RUNNING`'s lock, from when a stop takes the
+/// running chat until everything it stops has ended. A start waits for that:
+/// it refuses while this is set. A stop that panicked leaves it set.
+static STOPPING: AtomicBool = AtomicBool::new(false);
+
+/// [G1035; Fable M2] The last start's token, which each of its threads holds
+/// until it ends: a start refuses while one of an earlier start's runs.
+static THREADS: Mutex<Weak<()>> = Mutex::new(Weak::new());
+
+/// Whether a thread of the last start still runs.
+pub(crate) fn threads_alive() -> bool {
+    THREADS.lock().unwrap_or_else(|e| e.into_inner()).strong_count() > 0
+}
+
+/// Spawns one of a start's threads, which holds `alive` until it ends.
+pub(crate) fn spawn_held(
+    name: &str,
+    alive: &Arc<()>,
+    run: impl FnOnce() + Send + 'static,
+) -> JoinHandle<()> {
+    let alive = Arc::clone(alive);
+    thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let _alive = alive;
+            run();
+        })
+        .unwrap_or_else(|e| panic!("failed to spawn the {name} thread: {e}"))
+}
 
 /// Starts chat [G1035]: opens `chat.db` (the owner's only) and the account kept
 /// there, makes the account when there is none, and seeds what the read methods
@@ -168,6 +201,9 @@ pub(crate) fn start(settings: Settings) -> Result<(), InitError> {
     let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     if running.is_some() {
         return Err(InitError::AlreadyRunning);
+    }
+    if STOPPING.load(Ordering::SeqCst) || threads_alive() {
+        return Err(InitError::Stopping);
     }
 
     let state_dir = settings.state_dir;
@@ -200,9 +236,11 @@ pub(crate) fn start(settings: Settings) -> Result<(), InitError> {
     let outcomes = SendOutcomes::default();
     let stop = Arc::new(AtomicBool::new(false));
     let instance = NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed);
+    let alive = Arc::new(());
+    *THREADS.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&alive);
 
     let (name_reads, names_thread) =
-        crate::names::spawn(HttpAuthClient::new(&settings.registry_url));
+        crate::names::spawn(HttpAuthClient::new(&settings.registry_url), &alive);
     with_display_mut(|d| {
         *d = Display {
             instance,
@@ -216,6 +254,7 @@ pub(crate) fn start(settings: Settings) -> Result<(), InitError> {
     });
 
     let bridge = crate::inbound::spawn_bridge(
+        &alive,
         stop.clone(),
         bootstrap_rx,
         inbound_tx,
@@ -246,6 +285,7 @@ pub(crate) fn start(settings: Settings) -> Result<(), InitError> {
             reports_tx,
         ),
         subscribes: subscribes.clone(),
+        alive: Arc::clone(&alive),
     });
 
     *running = Some(Running {
@@ -264,46 +304,57 @@ pub(crate) fn start(settings: Settings) -> Result<(), InitError> {
 }
 
 /// Stops what [`start`] started [G1035]: what `chat.shutdown` did. Signals the
-/// bridge, the starter and the event consumer, cancels the calls in flight to
-/// `delivery_module`, then joins the threads, drops libchat's client and closes
-/// `chat.db` on a thread of its own. Waits for that up to `budget` and returns
-/// either way, so a `delivery_module` or a registry that hangs never holds
-/// `_destroy` past its deadline [IMPL]. Returns whether everything stopped in
-/// time; what did not goes on stopping, and touches nothing a later start owns.
-pub(crate) fn stop(budget: Duration) -> bool {
-    let Some(mut running) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).take() else {
-        return true;
+/// bridge, the starter and the event consumer, and detaches `delivery_module`'s
+/// client, which cancels the calls in flight to it and lets none begin. Then
+/// joins the threads, drops libchat's client and closes `chat.db`, on a thread
+/// of its own, and waits for that thread [Fable M2]: when this returns, nothing
+/// of the module runs. Each wait between two tries is woken, so with nothing
+/// hung this takes milliseconds. What is hung is waited for to its own bound:
+/// a request to the contact registry for libchat's HTTP timeout (10 s), a
+/// subscription to `delivery_module` for its answer [IMPL].
+pub(crate) fn stop() {
+    let Some(mut running) = ({
+        let mut slot = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        let running = slot.take();
+        if running.is_some() {
+            STOPPING.store(true, Ordering::SeqCst);
+        }
+        running
+    }) else {
+        return;
     };
+    running.delivery_handle.close();
     running.stop.store(true, Ordering::SeqCst);
     running.starter_wake.take();
     let _ = running.bootstrap_tx.send(BootstrapCmd::Stop);
-    running.delivery_handle.clear();
     running.subscribes.close();
 
-    let (done_tx, done_rx) = crossbeam_channel::bounded(1);
-    let spawned = thread::Builder::new()
+    // The stopping thread takes it; were that thread not to start, this one
+    // does the stopping.
+    let slot = Arc::new(Mutex::new(Some(running)));
+    let taken = Arc::clone(&slot);
+    let stopping = thread::Builder::new()
         .name("rust-chat-stop".into())
         .spawn(move || {
-            teardown(running);
-            let _ = done_tx.send(());
+            if let Some(running) = taken.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                teardown(running);
+            }
         });
-    if let Err(e) = spawned {
-        tracing::error!("stop: cannot start the stopping thread: {e}");
-        return false;
-    }
-    match done_rx.recv_timeout(budget) {
-        Ok(()) => {
-            tracing::info!("chat_module stopped");
-            true
+    let ended = match stopping {
+        Ok(stopping) => stopping.join().is_ok(),
+        Err(e) => {
+            tracing::error!("stop: cannot start the stopping thread, stopping on this one: {e}");
+            let running = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+            running.map(teardown).is_some()
         }
-        Err(_) => {
-            tracing::warn!(
-                "chat_module did not stop within {} ms; _destroy returns and the rest \
-                 stops when what it waits on answers",
-                budget.as_millis()
-            );
-            false
-        }
+    };
+    if ended {
+        STOPPING.store(false, Ordering::SeqCst);
+        tracing::info!("chat_module stopped");
+    } else {
+        tracing::error!(
+            "chat_module did not finish stopping; a new instance is refused in this process"
+        );
     }
 }
 
@@ -367,6 +418,8 @@ struct Starter {
     reports_rx: Receiver<DeliveryReport>,
     publisher: SdkPublisher,
     subscribes: Subscribes,
+    /// The start's token, for the event consumer this spawns.
+    alive: Arc<()>,
 }
 
 struct Started {
@@ -377,10 +430,8 @@ struct Started {
 }
 
 fn spawn_starter(starter: Starter) -> JoinHandle<()> {
-    thread::Builder::new()
-        .name("rust-chat-starter".into())
-        .spawn(move || starter.run())
-        .expect("failed to spawn starter thread")
+    let alive = Arc::clone(&starter.alive);
+    spawn_held("rust-chat-starter", &alive, move || starter.run())
 }
 
 impl Starter {
@@ -482,7 +533,8 @@ impl Starter {
                 (id, protocol)
             })
             .collect();
-        let event_thread = crate::inbound::spawn_events(events, self.subscribes.clone());
+        let event_thread =
+            crate::inbound::spawn_events(&self.alive, events, self.subscribes.clone());
         let state = ModuleState {
             instance: self.instance,
             client,
@@ -2007,14 +2059,25 @@ mod tests {
         (listener, url)
     }
 
-    /// Waits until the stop that outlived its budget has finished, so the next
-    /// test starts on a clean slate.
-    fn wait_stopped() {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while with_display(|d| d.instance) != 0 && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(20));
+    /// A registry that refuses every connection at once.
+    fn refusing_registry() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
+    }
+
+    fn settings_in(dir: &tempfile::TempDir, registry_url: &str) -> Settings {
+        Settings {
+            state_dir: dir.path().to_string_lossy().into_owned(),
+            registry_url: registry_url.to_owned(),
         }
-        assert_eq!(with_display(|d| d.instance), 0, "the stop finished");
+    }
+
+    /// [Fable M2] What `stop` leaves: nothing of the chat runs.
+    fn assert_all_stopped() {
+        assert!(!threads_alive(), "a thread of the start still runs");
+        assert!(!STOPPING.load(Ordering::SeqCst));
+        assert!(RUNNING.lock().unwrap().is_none());
+        assert_eq!(with_display(|d| d.instance), 0, "the display was reset");
     }
 
     #[test]
@@ -2024,11 +2087,7 @@ mod tests {
         let (listener, registry_url) = hung_registry();
 
         let began = Instant::now();
-        start(Settings {
-            state_dir: dir.path().to_string_lossy().into_owned(),
-            registry_url,
-        })
-        .unwrap();
+        start(settings_in(&dir, &registry_url)).unwrap();
         let took = began.elapsed();
 
         assert!(took < Duration::from_secs(2), "start took {took:?}");
@@ -2044,41 +2103,85 @@ mod tests {
         assert_eq!(list_conversations(None, None).unwrap().0.len(), 0);
         assert!(matches!(set_display_name("Saro"), Err(CoreError::NotStarted)));
         assert!(matches!(create_conversation(&address), Err(CoreError::NotStarted)));
-        assert!(matches!(start(Settings {
-            state_dir: dir.path().to_string_lossy().into_owned(),
-            registry_url: DEFAULT_REGISTRY_URL.into(),
-        }), Err(InitError::AlreadyRunning)));
+        assert!(matches!(
+            start(settings_in(&dir, DEFAULT_REGISTRY_URL)),
+            Err(InitError::AlreadyRunning)
+        ));
 
-        stop(Duration::from_millis(100));
         drop(listener);
-        wait_stopped();
+        stop();
+        assert_all_stopped();
     }
 
+    /// [G1035; Fable M2] The waits between two tries are woken, not slept out.
     #[test]
-    fn stop_finishes_within_its_budget_with_delivery_hung() {
+    fn stop_while_waiting_to_try_again_returns_at_once() {
+        let _guard = global_test_lock();
+        let dir = tempfile::tempdir().unwrap();
+        start(settings_in(&dir, &refusing_registry())).unwrap();
+        // The starter's first try fails at once; it then waits 1 s, then 2 s.
+        thread::sleep(Duration::from_millis(1500));
+
+        let began = Instant::now();
+        stop();
+        let took = began.elapsed();
+
+        assert!(took < Duration::from_millis(500), "stop took {took:?}");
+        assert_all_stopped();
+    }
+
+    /// [G1035; Fable M2] A stop waits for a hung call to its own bound, and
+    /// refuses a start meanwhile. When it returns nothing of the chat runs,
+    /// and a new start works at once.
+    #[test]
+    fn stop_waits_for_a_hung_call_then_nothing_runs() {
+        let _guard = global_test_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let registry_url = refusing_registry();
+        start(settings_in(&dir, &registry_url)).unwrap();
+        // A libchat call stuck in its transport, holding the client lock: the
+        // stop waits for it to take the client.
+        let held = Duration::from_secs(2);
+        let hung = thread::spawn(move || module().hold_for(held));
+        thread::sleep(Duration::from_millis(50));
+
+        let began = Instant::now();
+        let stopping = thread::spawn(stop);
+        thread::sleep(Duration::from_millis(300));
+        let meanwhile = start(settings_in(&dir, &registry_url));
+        stopping.join().unwrap();
+        let took = began.elapsed();
+
+        let refused = meanwhile.unwrap_err();
+        assert!(matches!(refused, InitError::Stopping));
+        assert!(refused.to_string().starts_with(ONE_INSTANCE), "{refused}");
+        assert!(took >= held - Duration::from_millis(250), "stop took {took:?}");
+        assert!(took < held + Duration::from_secs(1), "stop took {took:?}");
+        assert_all_stopped();
+        hung.join().unwrap();
+
+        start(settings_in(&dir, &registry_url)).unwrap();
+        stop();
+        assert_all_stopped();
+    }
+
+    /// [G1035; Fable M2] A request to a registry that never answers is waited
+    /// for to libchat's HTTP timeout (10 s), and no longer.
+    #[test]
+    fn stop_waits_for_a_hung_registry_to_its_timeout() {
         let _guard = global_test_lock();
         let dir = tempfile::tempdir().unwrap();
         let (listener, registry_url) = hung_registry();
-        start(Settings {
-            state_dir: dir.path().to_string_lossy().into_owned(),
-            registry_url,
-        })
-        .unwrap();
-        // A libchat call stuck in its transport, holding the client lock, while
-        // the starter waits on a registry that never answers.
-        let hung = thread::spawn(|| module().hold_for(Duration::from_secs(4)));
-        thread::sleep(Duration::from_millis(50));
-
-        let budget = Duration::from_secs(1);
         let began = Instant::now();
-        let finished = stop(budget);
+        start(settings_in(&dir, &registry_url)).unwrap();
+        thread::sleep(Duration::from_millis(100));
+
+        stop();
         let took = began.elapsed();
 
-        assert!(!finished, "the hung call cannot have ended");
-        assert!(took < budget + Duration::from_millis(500), "stop took {took:?}");
+        assert!(took < Duration::from_secs(13), "stop took {took:?}");
+        assert_all_stopped();
         drop(listener);
-        hung.join().unwrap();
-        wait_stopped();
     }
 
     #[test]

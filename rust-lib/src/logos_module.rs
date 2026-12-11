@@ -418,8 +418,10 @@ impl Provider for ChatAdapter {
         let instance_id = NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed);
         {
             let mut ctx = RUNTIME_CTX.lock().unwrap_or_else(|e| e.into_inner());
+            // [G1035; Fable M1, M3] One at a time: the chat's state is
+            // process-wide, and two contexts on it would not be independent.
             if ctx.is_some() {
-                return Err(Failure::module("chat_module already runs in this process"));
+                return Err(Failure::module(actions::InitError::AlreadyRunning.to_string()));
             }
             *ctx = Some(RuntimeContext {
                 instance_id,
@@ -444,10 +446,10 @@ impl Provider for ChatAdapter {
         }
     }
 
-    /// [G1035] What `chat.shutdown` did, within [`actions::STOP_BUDGET`] even
-    /// when `delivery_module` or the registry hangs.
+    /// [G1035] What `chat.shutdown` did. Returns once everything has stopped
+    /// [Fable M2], so a new `_init` can follow.
     fn destroy(self) {
-        actions::stop(actions::STOP_BUDGET);
+        actions::stop();
         clear_context(self.instance_id);
     }
 
