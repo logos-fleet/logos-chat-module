@@ -29,12 +29,12 @@ use components::{CachedAuth, HttpAuthClient};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use logos_account::{
     Account, AccountError, AccountProvider, AccountPublisher, AccountResolver, ChatRead, ChatWrite,
-    Ed25519VerifyingKey, ProfileRead, ProfileWrite,
+    ProfileRead, ProfileWrite,
 };
 use logos_generic_chat::{
     AuthService, ChatClient, ChatClientBuilder, ClientError, ContactRegistry, ConversationStore,
     DebugData, DeliveryReport, Event, GroupMetadata, InboundPayload, Installation,
-    PendingInstallation, RegistrationService, RegistryPublishMode, SqliteStore, StorageConfig,
+    RegistrationService, RegistryPublishMode, SqliteStore, StorageConfig,
     Transport,
 };
 use logos_sdk::cbor::SizeSink;
@@ -388,11 +388,15 @@ impl Starter {
     /// longer after each failure [IMPL].
     fn run(self) {
         let mut wait = FIRST_RETRY;
+        // This launch's installation, once the account's log endorses it: kept
+        // across tries, so a try that fails after the endorsement publishes
+        // nothing again [G1035].
+        let mut endorsed = None;
         loop {
             if self.stop.load(Ordering::SeqCst) {
                 return;
             }
-            match self.attempt() {
+            match self.attempt(&mut endorsed) {
                 Ok(started) => {
                     self.install(started);
                     return;
@@ -410,10 +414,12 @@ impl Starter {
         }
     }
 
-    fn attempt(&self) -> Result<Started, InitError> {
+    fn attempt(
+        &self,
+        endorsed: &mut Option<Start<HttpAuthClient>>,
+    ) -> Result<Started, InitError> {
         let auth = HttpAuthClient::new(&self.registry_url);
-        let key = Ed25519SigningKey::from_seed(&self.signing_key.seed());
-        let start = start_installation(key, auth.clone())?;
+        let installation = endorsed_start(endorsed, &self.signing_key, auth.clone())?.installation();
         if self.stop.load(Ordering::SeqCst) {
             return Err(InitError::Internal("stopped".into()));
         }
@@ -428,13 +434,14 @@ impl Starter {
             &self.registry_url,
             RegistryPublishMode::Http,
         );
-        let (client, events) = ChatClientBuilder::new(start.installation)
+        let (client, events) = ChatClientBuilder::new(installation)
             .transport(transport)
             .registration(registry)
             .auth(CachedAuth::new(auth, AUTH_CACHE_TTL))
             .storage(self.storage()?)
             .build()
             .map_err(|e| InitError::Internal(format!("client build failed: {e}")))?;
+        let start = endorsed.take().expect("endorsed above");
         Ok(Started {
             client,
             events,
@@ -527,11 +534,69 @@ fn discard(mut state: ModuleState) {
     }
 }
 
-/// What a launch runs as.
+/// What a launch runs as, once the account's log endorses its installation.
 struct Start<P> {
     account: Account<P>,
-    installation: Installation,
+    /// The installation's own key, which the account endorsed. Kept here, not
+    /// in libchat's `PendingInstallation`: a client build takes the
+    /// `Installation` and gives nothing back when it fails, and a pending one
+    /// shows no key to make another from [G1035].
+    installation_key: Ed25519SigningKey,
     name: String,
+}
+
+impl<P: AccountProvider + AccountPublisher> Start<P> {
+    /// This launch's installation, for one client build.
+    fn installation(&self) -> Installation {
+        Installation::make(self.installation_key.clone(), self.account.addr())
+    }
+}
+
+/// [G1035; IMPL] This launch's endorsed installation: the one an earlier try
+/// left, while the account's log still endorses it, else a new one. So a try
+/// that fails after the endorsement (a client build that cannot reach the
+/// registry) publishes nothing again, and the account's log grows only when the
+/// registry no longer holds the endorsement. A registry that cannot answer
+/// fails the try and keeps what was endorsed.
+fn endorsed_start<'a, P>(
+    endorsed: &'a mut Option<Start<P>>,
+    account_key: &Ed25519SigningKey,
+    provider: P,
+) -> Result<&'a Start<P>, InitError>
+where
+    P: AccountProvider + AccountPublisher + Clone,
+{
+    let kept = match endorsed.as_ref() {
+        Some(start) => still_endorsed(start, provider.clone())?,
+        None => false,
+    };
+    if !kept {
+        if endorsed.take().is_some() {
+            tracing::warn!(
+                "the account's log no longer endorses this launch's installation; \
+                 endorsing a new one"
+            );
+        }
+        *endorsed = Some(start_installation(account_key.clone(), provider)?);
+    }
+    Ok(endorsed.as_ref().expect("endorsed above"))
+}
+
+/// Whether the account's log, as the registry holds it now, endorses `start`'s
+/// installation. Asked before each build on a kept installation, as libchat
+/// confirms a minted one: libchat's own check passes an installation it did
+/// not mint when the registry cannot answer.
+fn still_endorsed<P>(start: &Start<P>, provider: P) -> Result<bool, InitError>
+where
+    P: AccountProvider + AccountPublisher,
+{
+    let addr = start.account.addr();
+    let signer = start.installation_key.verifying_key();
+    let mut resolver = AccountResolver::new(provider);
+    match resolver.resolve(&addr) {
+        Ok(record) => Ok(record.is_some_and(|r| r.log().chat_signers().contains(&signer))),
+        Err(e) => Err(InitError::Internal(format!("read account log failed: {e}"))),
+    }
 }
 
 fn start_installation<P>(signing_key: Ed25519SigningKey, provider: P) -> Result<Start<P>, InitError>
@@ -552,18 +617,16 @@ where
         Err(e) => return Err(InitError::Internal(format!("read account log failed: {e}"))),
     };
 
-    let pending = PendingInstallation::generate();
-    let key = Ed25519VerifyingKey::from_canonical_slice(&pending.endorsement_request())
-        .map_err(|e| InitError::Internal(format!("read installation key failed: {e}")))?;
+    let installation_key = Ed25519SigningKey::generate();
     earlier
         .iter()
         .fold(account.update(), |update, &index| update.revoke(index))
-        .endorse_chat_signer(&key)
+        .endorse_chat_signer(&installation_key.verifying_key())
         .publish()
         .map_err(|e| InitError::Internal(format!("publish account failed: {e}")))?;
     Ok(Start {
-        installation: pending.complete(addr),
         account,
+        installation_key,
         name,
     })
 }
@@ -1358,6 +1421,7 @@ mod tests {
     use std::time::Instant;
 
     use account_log::SignedAccountLog;
+    use logos_account::Ed25519VerifyingKey;
     use logos_generic_chat::{EphemeralRegistry, InProcessDelivery, MessageBus};
     use logos_sdk::cbor::{decode, DecodeOptions, Value};
 
@@ -1441,7 +1505,7 @@ mod tests {
         let second = launch(&chat_db, registry.clone()).unwrap();
 
         assert_eq!(second.account.addr(), addr);
-        assert_eq!(second.installation.account(), &addr);
+        assert_eq!(second.installation().account(), &addr);
         assert_eq!(second.name, "Saro");
         let (now_endorsed, now_revoked) = chat_signers(&registry, &addr);
         assert_eq!(now_revoked, endorsed);
@@ -1453,6 +1517,74 @@ mod tests {
         assert_eq!(last_revoked, [endorsed, now_endorsed].concat());
         assert_eq!(last_endorsed.len(), 1);
         assert!(!last_revoked.contains(&last_endorsed[0]));
+    }
+
+    /// A registry that can be taken down, and can lose what it holds.
+    #[derive(Clone, Debug, Default)]
+    struct Outage {
+        registry: Registry,
+        down: Arc<AtomicBool>,
+    }
+
+    impl AccountProvider for Outage {
+        type Error = String;
+        fn fetch(&self, addr: &AccountAddr) -> Result<Option<SignedAccountLog>, String> {
+            if self.down.load(Ordering::SeqCst) {
+                return Err("unreachable".into());
+            }
+            self.registry.fetch(addr)
+        }
+    }
+
+    impl AccountPublisher for Outage {
+        type Error = String;
+        fn publish(&mut self, addr: &AccountAddr, log: &SignedAccountLog) -> Result<(), String> {
+            if self.down.load(Ordering::SeqCst) {
+                return Err("unreachable".into());
+            }
+            self.registry.publish(addr, log)
+        }
+    }
+
+    #[test]
+    fn a_try_after_a_failed_build_endorses_nothing_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let chat_db = persistence::open(&dir.path().join("chat.db"), KEY).unwrap();
+        let account_key = account_key(&chat_db).unwrap();
+        let addr = AccountAddr::from(&account_key.verifying_key());
+        let registry = Outage::default();
+        let mut endorsed = None;
+
+        let first = endorsed_start(&mut endorsed, &account_key, registry.clone())
+            .unwrap()
+            .installation_key
+            .verifying_key();
+        assert_eq!(chat_signers(&registry.registry, &addr), (vec![first.clone()], vec![]));
+
+        // The client build failed; the next try builds on the same installation
+        // and publishes nothing.
+        let again = endorsed_start(&mut endorsed, &account_key, registry.clone())
+            .unwrap()
+            .installation_key
+            .verifying_key();
+        assert_eq!(again, first);
+        assert_eq!(chat_signers(&registry.registry, &addr), (vec![first.clone()], vec![]));
+
+        // A registry that cannot answer fails the try and keeps the installation.
+        registry.down.store(true, Ordering::SeqCst);
+        assert!(endorsed_start(&mut endorsed, &account_key, registry.clone()).is_err());
+        registry.down.store(false, Ordering::SeqCst);
+        let kept = endorsed.as_ref().unwrap().installation_key.verifying_key();
+        assert_eq!(kept, first);
+
+        // A registry that lost the endorsement gets a new one.
+        registry.registry.0.lock().unwrap().clear();
+        let fresh = endorsed_start(&mut endorsed, &account_key, registry.clone())
+            .unwrap()
+            .installation_key
+            .verifying_key();
+        assert_ne!(fresh, first);
+        assert_eq!(chat_signers(&registry.registry, &addr), (vec![fresh], vec![]));
     }
 
     #[test]
@@ -1792,7 +1924,7 @@ mod tests {
     fn a_debug_report_holds_no_text_a_person_wrote() {
         let registry = Registry::default();
         let start = start_installation(Ed25519SigningKey::generate(), registry.clone()).unwrap();
-        let (mut client, _events) = ChatClientBuilder::new(start.installation)
+        let (mut client, _events) = ChatClientBuilder::new(start.installation())
             .transport(InProcessDelivery::new(MessageBus::default()))
             .registration(EphemeralRegistry::new())
             .auth(CachedAuth::new(registry, AUTH_CACHE_TTL))
