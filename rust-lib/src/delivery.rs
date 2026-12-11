@@ -9,9 +9,10 @@
 //! the channel fed from `delivery.message_propagated_event`,
 //! `delivery.message_sent_event`, and `delivery.message_error_event`.
 //!
-//! `fetch_messages` is a no-op returning `Ok(())` because `delivery_module` v1
-//! does not expose a `store_query` method (recovered history arrives via
-//! `message_received_event` with `source: History`).
+//! `fetch_messages` fails with a fixed text [G1035; Fable C4]: `delivery_module`
+//! v1 has no store query, so the messages libchat asks for are not fetched.
+//! Recovered history still arrives via `message_received_event` with
+//! `source: History`, for what the Store replays.
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
@@ -146,11 +147,11 @@ impl DeliveryClientHandle {
         drop(old_client);
     }
 
-    fn alloc_call_id(&self) -> u64 {
+    pub(crate) fn alloc_call_id(&self) -> u64 {
         self.0.next_call_id.fetch_add(1, Ordering::Relaxed)
     }
 
-    fn finish_call(&self, call_id: u64) {
+    pub(crate) fn finish_call(&self, call_id: u64) {
         let removed = self
             .0
             .in_flight
@@ -161,7 +162,7 @@ impl DeliveryClientHandle {
         drop(removed);
     }
 
-    fn submit_tracked(&self, call_id: u64, prepared: PreparedCall) {
+    pub(crate) fn submit_tracked(&self, call_id: u64, prepared: PreparedCall) {
         let call = Arc::new(prepared);
         {
             let mut g = self.0.in_flight.lock().unwrap_or_else(|e| e.into_inner());
@@ -626,20 +627,21 @@ impl DeliveryService for SdkPublisher {
         Ok(())
     }
 
+    /// [G1035; Fable C4] Fails, with a text that holds nothing the request
+    /// named: libchat logs it beside the conversation's id only, and the ids it
+    /// asked for (derived from the messages) stay out of the log.
     fn fetch_messages(
         &mut self,
-        delivery_address: &str,
-        delivery_msg_ids: &[DeliveryMsgId],
+        _delivery_address: &str,
+        _delivery_msg_ids: &[DeliveryMsgId],
     ) -> Result<(), String> {
-        // delivery_module v1 does not expose a store_query method; recovered
-        // history arrives via `delivery.message_received_event` (`source: History`).
-        tracing::debug!(
-            "fetch_messages({delivery_address}, {} ids): history arrives via delivery_module message_received_event",
-            delivery_msg_ids.len()
-        );
-        Ok(())
+        Err(FETCH_UNSUPPORTED.to_owned())
     }
 }
+
+/// What `fetch_messages` answers [G1035; Fable C4].
+pub(crate) const FETCH_UNSUPPORTED: &str =
+    "delivery_module v1 has no store query; missing messages are not fetched";
 
 #[cfg(test)]
 mod tests {
@@ -669,6 +671,28 @@ mod tests {
 
     fn names(report: Option<DeliveryReport>) -> Option<(PublishReceipt, Option<DeliveryInfo>)> {
         report.map(|r| (r.receipt, r.delivery_info))
+    }
+
+    #[test]
+    fn fetching_missing_messages_fails_with_a_fixed_text() {
+        let (_inbound_tx, inbound_rx) = crossbeam_channel::unbounded();
+        let (reports_tx, reports_rx) = crossbeam_channel::unbounded();
+        let (subscribe_tx, _subscribe_rx) = crossbeam_channel::unbounded();
+        let mut delivery = SdkDelivery::new(
+            inbound_rx,
+            reports_rx,
+            SdkPublisher::new(
+                subscribe_tx,
+                Subscribes::default(),
+                DeliveryClientHandle::default(),
+                SendOutcomes::default(),
+                reports_tx,
+            ),
+        );
+
+        let fetched = delivery.fetch_messages("some-address", &[DeliveryMsgId::from(vec![1, 2])]);
+
+        assert_eq!(fetched, Err(FETCH_UNSUPPORTED.to_owned()));
     }
 
     #[test]

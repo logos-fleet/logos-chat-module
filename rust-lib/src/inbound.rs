@@ -7,8 +7,14 @@
 //!   (`message_received_event`, `message_propagated_event`,
 //!   `message_sent_event`, `message_error_event`, `node_state_changed_event`,
 //!   `connection_status_changed_event`), ensures the node is running, checks
-//!   connectivity, and drains queued topic subscriptions. On
+//!   connectivity, and drains queued topic subscriptions. A route that cannot
+//!   be opened, or that ends, is opened again after a wait [IMPL]. On
 //!   [`BootstrapCmd::Stop`] it unsubscribes and closes the `RouteSet` cleanly.
+//!
+//!   Every call it makes to `delivery_module` is asynchronous, with a timeout,
+//!   and answers on the bridge's own channel [G1035]: a synchronous call has
+//!   none, and closing a route set waits for it, so one `delivery_module` never
+//!   answered would hold `_destroy` for ever.
 //! * The event consumer ([`run_events`]) drains the client's `Event` stream and
 //!   records each observation in the display history, publishing the matching
 //!   contract events (outside any mutex).
@@ -17,12 +23,13 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{select, Receiver, Sender};
 use logos_generic_chat::{ConversationClass, DeliveryReport, Event, InboundPayload};
-use logos_sdk::consumer::{RouteSet, Subscription};
-use logos_sdk::failure::ErrorCode;
+use logos_sdk::consumer::{PreparedCall, RouteSet, Subscription};
+use logos_sdk::failure::{ErrorCode, Failure};
+use logos_sdk::wipe::zero_bytes;
 
 use crate::actions::{
     record_conversation_started, record_delivery_error, record_delivery_node_stopped,
@@ -41,6 +48,15 @@ use crate::persistence::ConversationKind;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
+/// How long the bridge waits for `delivery_module` to answer `node_state`,
+/// `start` or `connection_status` [IMPL].
+const DELIVERY_CALL_TIMEOUT_MS: u64 = 60_000;
+
+/// The first and the longest wait before a route to `delivery_module` is opened
+/// again [IMPL]. It replaces the retry a second `chat.init` gave.
+const FIRST_RECONNECT: Duration = Duration::from_secs(2);
+const LONGEST_RECONNECT: Duration = Duration::from_secs(60);
+
 /// Control commands sent to the bridge worker.
 pub(crate) enum BootstrapCmd {
     /// Open (or re-open) the route to `delivery_module` and synchronize its
@@ -58,6 +74,10 @@ enum DeliveryEvent {
     NodeStateChanged(dt::NodeStateChangedEvent),
     ConnectionStatusChanged(dt::ConnectionStatusChangedEvent),
     RouteEnded(ErrorCode),
+    /// `delivery_module`'s answers to the bridge's own calls.
+    NodeState(Result<dt::NodeStateResponse, Failure>),
+    Started(Result<dt::StartResponse, Failure>),
+    Connectivity(Result<dt::ConnectionStatusResponse, Failure>),
 }
 
 pub(crate) fn spawn_bridge(
@@ -124,10 +144,33 @@ fn run_bridge(
     let (event_tx, event_rx) = crossbeam_channel::unbounded::<DeliveryEvent>();
     let mut active: Option<ActiveDelivery> = None;
     let mut seen = SeenMessages::default();
+    let mut reconnect_at: Option<Instant> = None;
+    let mut reconnect_wait = FIRST_RECONNECT;
 
     let report = |maybe: Option<DeliveryReport>| {
         if let Some(r) = maybe {
             let _ = reports_tx.send(r);
+        }
+    };
+    let connect = |active: &mut Option<ActiveDelivery>,
+                       reconnect_at: &mut Option<Instant>,
+                       reconnect_wait: &mut Duration| {
+        if let Some(old) = active.take() {
+            old.teardown(&delivery_handle);
+        }
+        *reconnect_at = None;
+        match connect_delivery(&event_tx, &delivery_handle) {
+            Ok(conn) => {
+                *reconnect_wait = FIRST_RECONNECT;
+                record_delivery_starting();
+                ask_node_state(&conn.client, &delivery_handle, &event_tx);
+                *active = Some(conn);
+            }
+            Err(detail) => {
+                record_delivery_error(&detail);
+                *reconnect_at = Some(Instant::now() + *reconnect_wait);
+                *reconnect_wait = (*reconnect_wait * 2).min(LONGEST_RECONNECT);
+            }
         }
     };
 
@@ -135,19 +178,7 @@ fn run_bridge(
         select! {
             recv(bootstrap_rx) -> cmd => match cmd {
                 Ok(BootstrapCmd::Connect) => {
-                    if let Some(old) = active.take() {
-                        old.teardown(&delivery_handle);
-                    }
-                    match connect_delivery(&event_tx, &delivery_handle) {
-                        Ok(conn) => {
-                            let client = conn.client.clone();
-                            active = Some(conn);
-                            sync_delivery_node(&client, &subscribe_rx, &subscribes);
-                        }
-                        Err(detail) => {
-                            record_delivery_error(&detail);
-                        }
-                    }
+                    connect(&mut active, &mut reconnect_at, &mut reconnect_wait);
                 }
                 Ok(BootstrapCmd::Stop) | Err(_) => break,
             },
@@ -182,15 +213,26 @@ fn run_bridge(
                 }
                 Ok(DeliveryEvent::NodeStateChanged(ev)) => {
                     let client = active.as_ref().map(|a| a.client.clone());
-                    handle_node_state_changed(
-                        ev,
-                        client.as_ref(),
-                        &subscribe_rx,
-                        &subscribes,
-                    );
+                    handle_node_state_changed(ev, client.as_ref(), &delivery_handle, &event_tx);
                 }
                 Ok(DeliveryEvent::ConnectionStatusChanged(ev)) => {
                     handle_connection_status(&ev.status);
+                }
+                Ok(DeliveryEvent::NodeState(answer)) => {
+                    if let Some(a) = active.as_ref() {
+                        handle_node_state(answer, &a.client, &delivery_handle, &event_tx);
+                    }
+                }
+                Ok(DeliveryEvent::Started(answer)) => {
+                    if let Some(a) = active.as_ref() {
+                        handle_started(answer, &a.client, &delivery_handle, &event_tx);
+                    }
+                }
+                Ok(DeliveryEvent::Connectivity(answer)) => {
+                    if active.is_some() {
+                        record_delivery_running(initial_connectivity(answer));
+                        forward_subscriptions(&subscribe_rx, &subscribes);
+                    }
                 }
                 Ok(DeliveryEvent::RouteEnded(code)) => {
                     tracing::warn!("delivery_module route ended ({code:?})");
@@ -198,18 +240,78 @@ fn run_bridge(
                         old.teardown(&delivery_handle);
                     }
                     record_delivery_error(&format!("delivery_module route ended ({code:?})"));
+                    reconnect_at = Some(Instant::now() + reconnect_wait);
+                    reconnect_wait = (reconnect_wait * 2).min(LONGEST_RECONNECT);
                 }
                 Err(_) => break,
             },
             default(POLL_INTERVAL) => {}
         }
 
+        if reconnect_at.is_some_and(|at| at <= Instant::now()) && !stop.load(Ordering::SeqCst) {
+            connect(&mut active, &mut reconnect_at, &mut reconnect_wait);
+        }
         forward_subscriptions(&subscribe_rx, &subscribes);
     }
 
     if let Some(old) = active.take() {
         old.teardown(&delivery_handle);
     }
+}
+
+/// Asks `delivery_module` without waiting: `prepare` makes the call, whose
+/// answer comes back on the bridge's channel as `wrap` makes it. The call is
+/// tracked, so a stop cancels it.
+fn ask<Resp: Send + 'static>(
+    handle: &DeliveryClientHandle,
+    events: &Sender<DeliveryEvent>,
+    wrap: fn(Result<Resp, Failure>) -> DeliveryEvent,
+    prepare: impl FnOnce(
+        Box<dyn FnOnce(Result<Resp, Failure>) + Send>,
+    ) -> Result<PreparedCall, Failure>,
+) {
+    let id = handle.alloc_call_id();
+    let (finished, answers) = (handle.clone(), events.clone());
+    let on_done: Box<dyn FnOnce(Result<Resp, Failure>) + Send> = Box::new(move |answer| {
+        let _ = answers.send(wrap(answer));
+        finished.finish_call(id);
+    });
+    match prepare(on_done) {
+        Ok(prepared) => handle.submit_tracked(id, prepared),
+        Err(e) => {
+            let _ = events.send(wrap(Err(e)));
+        }
+    }
+}
+
+fn ask_node_state(
+    client: &DeliveryClient,
+    handle: &DeliveryClientHandle,
+    events: &Sender<DeliveryEvent>,
+) {
+    ask(handle, events, DeliveryEvent::NodeState, |done| {
+        client.prepare_node_state(&dt::NodeStateRequest {}, Some(DELIVERY_CALL_TIMEOUT_MS), done)
+    });
+}
+
+fn ask_start(client: &DeliveryClient, handle: &DeliveryClientHandle, events: &Sender<DeliveryEvent>) {
+    ask(handle, events, DeliveryEvent::Started, |done| {
+        client.prepare_start(&dt::StartRequest {}, Some(DELIVERY_CALL_TIMEOUT_MS), done)
+    });
+}
+
+fn ask_connectivity(
+    client: &DeliveryClient,
+    handle: &DeliveryClientHandle,
+    events: &Sender<DeliveryEvent>,
+) {
+    ask(handle, events, DeliveryEvent::Connectivity, |done| {
+        client.prepare_connection_status(
+            &dt::ConnectionStatusRequest {},
+            Some(DELIVERY_CALL_TIMEOUT_MS),
+            done,
+        )
+    });
 }
 
 fn connect_delivery(
@@ -364,63 +466,23 @@ fn subscribe_all(
     Ok(subs)
 }
 
-/// Checks `delivery_module.node_state()`, calls `delivery_module.start()` if
-/// `Stopped` or `Failed`, queries `connection_status()` once `Running`, and
-/// drains queued topic subscriptions.
-fn sync_delivery_node(
+/// `delivery_module.node_state()`'s answer: asks `start()` when the node is
+/// `Stopped` or `Failed`, and `connection_status()` once it is `Running`.
+fn handle_node_state(
+    answer: Result<dt::NodeStateResponse, Failure>,
     client: &DeliveryClient,
-    subscribe_rx: &Receiver<String>,
-    subscribes: &Subscribes,
+    handle: &DeliveryClientHandle,
+    events: &Sender<DeliveryEvent>,
 ) {
-    // logosd manages the shared delivery_module instance.
-    record_delivery_starting(true);
-
-    match client.node_state(&dt::NodeStateRequest {}) {
+    match answer {
         Ok(dt::NodeStateResponse::MapState(st)) => match st.state {
-            dt::NodeStatus::Running => {
-                let initial = query_initial_connectivity(client);
-                record_delivery_running(initial);
-                forward_subscriptions(subscribe_rx, subscribes);
-            }
+            dt::NodeStatus::Running => ask_connectivity(client, handle, events),
             dt::NodeStatus::Starting => {
                 tracing::info!("delivery_module is starting; waiting for node_state_changed_event");
             }
             dt::NodeStatus::Stopped | dt::NodeStatus::Failed => {
-                tracing::info!(
-                    "delivery_module is {:?}; invoking delivery.start()",
-                    st.state
-                );
-                match client.start(&dt::StartRequest {}) {
-                    Ok(dt::StartResponse::MapState(started)) => match started.state {
-                        dt::NodeStatus::Running => {
-                            let initial = query_initial_connectivity(client);
-                            record_delivery_running(initial);
-                            forward_subscriptions(subscribe_rx, subscribes);
-                        }
-                        dt::NodeStatus::Starting => {
-                            tracing::info!(
-                                "delivery_module.start returned starting; waiting for running"
-                            );
-                        }
-                        other => {
-                            record_delivery_error(&format!(
-                                "delivery_module.start returned unexpected state {other:?}"
-                            ));
-                        }
-                    },
-                    Ok(dt::StartResponse::MapFailure(f)) => {
-                        record_delivery_error(&format!(
-                            "delivery_module.start failed: {}",
-                            format_delivery_failure(&f.failure)
-                        ));
-                    }
-                    Err(e) => {
-                        record_delivery_error(&format!(
-                            "delivery_module.start error: {}",
-                            logos_module::format_sdk_failure(&e)
-                        ));
-                    }
-                }
+                tracing::info!("delivery_module is {:?}; invoking delivery.start()", st.state);
+                ask_start(client, handle, events);
             }
             dt::NodeStatus::Stopping => {
                 record_delivery_error("delivery_module is stopping");
@@ -441,8 +503,43 @@ fn sync_delivery_node(
     }
 }
 
-fn query_initial_connectivity(client: &DeliveryClient) -> DeliveryStateKind {
-    match client.connection_status(&dt::ConnectionStatusRequest {}) {
+/// `delivery_module.start()`'s answer.
+fn handle_started(
+    answer: Result<dt::StartResponse, Failure>,
+    client: &DeliveryClient,
+    handle: &DeliveryClientHandle,
+    events: &Sender<DeliveryEvent>,
+) {
+    match answer {
+        Ok(dt::StartResponse::MapState(started)) => match started.state {
+            dt::NodeStatus::Running => ask_connectivity(client, handle, events),
+            dt::NodeStatus::Starting => {
+                tracing::info!("delivery_module.start returned starting; waiting for running");
+            }
+            other => {
+                record_delivery_error(&format!(
+                    "delivery_module.start returned unexpected state {other:?}"
+                ));
+            }
+        },
+        Ok(dt::StartResponse::MapFailure(f)) => {
+            record_delivery_error(&format!(
+                "delivery_module.start failed: {}",
+                format_delivery_failure(&f.failure)
+            ));
+        }
+        Err(e) => {
+            record_delivery_error(&format!(
+                "delivery_module.start error: {}",
+                logos_module::format_sdk_failure(&e)
+            ));
+        }
+    }
+}
+
+/// The delivery state a running node starts in, from its `connection_status()`.
+fn initial_connectivity(answer: Result<dt::ConnectionStatusResponse, Failure>) -> DeliveryStateKind {
+    match answer {
         Ok(dt::ConnectionStatusResponse::MapStatus(s)) => map_connectivity_status(&s.status),
         Ok(dt::ConnectionStatusResponse::MapFailure(f)) => {
             tracing::warn!(
@@ -464,19 +561,16 @@ fn query_initial_connectivity(client: &DeliveryClient) -> DeliveryStateKind {
 fn handle_node_state_changed(
     ev: dt::NodeStateChangedEvent,
     client: Option<&DeliveryClient>,
-    subscribe_rx: &Receiver<String>,
-    subscribes: &Subscribes,
+    handle: &DeliveryClientHandle,
+    events: &Sender<DeliveryEvent>,
 ) {
     match ev.state {
-        dt::NodeStatus::Running => {
-            let initial = client
-                .map(query_initial_connectivity)
-                .unwrap_or(DeliveryStateKind::Online);
-            record_delivery_running(initial);
-            forward_subscriptions(subscribe_rx, subscribes);
-        }
+        dt::NodeStatus::Running => match client {
+            Some(client) => ask_connectivity(client, handle, events),
+            None => record_delivery_running(DeliveryStateKind::Online),
+        },
         dt::NodeStatus::Starting => {
-            record_delivery_starting(true);
+            record_delivery_starting();
         }
         dt::NodeStatus::Failed => {
             let detail = match &ev.reason {
@@ -587,7 +681,7 @@ fn run_events(events: Receiver<Event>, subscribes: Subscribes) {
             }
             Event::MessageReceived {
                 convo_id,
-                content,
+                mut content,
                 sender,
                 ..
             } => {
@@ -597,6 +691,7 @@ fn run_events(events: Receiver<Event>, subscribes: Subscribes) {
                     &sender.account().to_string(),
                     &sender.signer().to_string(),
                 );
+                zero_bytes(&mut content);
             }
             Event::ConversationMembersChanged { convo_id } => {
                 record_members_changed(&convo_id);

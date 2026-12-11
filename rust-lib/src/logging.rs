@@ -266,7 +266,7 @@ impl RunLog {
         let directory = crate::logos_module::state_dir()
             .ok_or("the host assigned no state directory")?;
         let directory = PathBuf::from(directory);
-        // This runs ahead of `actions::initialize`, which is what otherwise
+        // This runs ahead of `actions::start`, which is what otherwise
         // creates the directory, so on a first run it is not there yet.
         fs::create_dir_all(&directory)
             .map_err(|e| format!("cannot create {}: {e}", directory.display()))?;

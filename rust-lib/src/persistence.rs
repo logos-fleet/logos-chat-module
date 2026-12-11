@@ -19,12 +19,14 @@
 //!
 //! The key is derived from the instance persistence path, so the file is
 //! obfuscated, not protected. That includes the account key it keeps: whoever
-//! can read the instance directory can run as the account.
+//! can read the file can run as the account. So the file is the owner's only
+//! (mode 0600 on Unix), set before anything is written to it [G1035]; SQLite
+//! gives its `-wal` and `-shm` files the database's mode.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use message_store::{Direction, Message, MessageStore};
+use message_store::{Message, MessageStore, StoredMessage};
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -44,27 +46,8 @@ pub(crate) enum OpenError {
     Sqlite(#[from] rusqlite::Error),
     #[error("schema version {0} is newer than this module's {latest}", latest = MIGRATIONS.len())]
     TooNew(u32),
-}
-
-/// How many of a chat's newest messages [`load_state`] reads back.
-const LOADED_PER_CHAT: usize = 500;
-
-/// A single rendered message in a conversation's local history view.
-#[derive(Debug, Clone)]
-pub(crate) struct DisplayMessage {
-    /// `true` if this installation produced the message; `false` for inbound.
-    pub from_self: bool,
-    /// UTF-8 message body as the user typed (or as decrypted).
-    pub content: String,
-    /// Milliseconds since the Unix epoch when the message was recorded
-    /// locally — not authoritative across peers.
-    pub timestamp_ms: u64,
-    /// Sender's account address; `None` on messages this installation sent.
-    pub sender: Option<String>,
-    /// libchat's id for a message this installation sent.
-    pub message_id: Option<String>,
-    /// Another member received this sent message.
-    pub delivered: bool,
+    #[error("cannot make it the owner's only: {0}")]
+    Mode(#[from] std::io::Error),
 }
 
 /// Whether a conversation is pairwise or a group; drives the members-panel
@@ -122,12 +105,6 @@ pub(crate) struct ChatSession {
     /// A direct conversation's other side: the address it was opened with, or
     /// the account of its first inbound message. `None` for a group.
     pub peer: Option<String>,
-    /// Append-only render log of messages exchanged in this conversation. Kept
-    /// in the message store, which fills it at init.
-    pub messages: Vec<DisplayMessage>,
-    /// Messages the message store holds for this conversation before
-    /// `messages`, which init did not load.
-    pub older_messages: usize,
     /// From a previous session, so the client holds no conversation for it and
     /// it is kept for its history only.
     pub history_only: bool,
@@ -143,13 +120,42 @@ pub(crate) struct AppState {
 }
 
 /// Open `chat.db`, keyed with `key`, with every table at its latest version.
+/// The file is the owner's only before SQLite writes to it.
 pub(crate) fn open(path: &Path, key: &str) -> Result<Connection, OpenError> {
+    owner_only(path)?;
     let mut conn = Connection::open(path)?;
     conn.pragma_update(None, "key", key)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     migrate(&mut conn)?;
     MessageStore::migrate(&mut conn)?;
     Ok(conn)
+}
+
+/// Creates `path` with mode 0600 when it is missing, and sets that mode when it
+/// is not [G1035]. Done before SQLite opens the file, so nothing it writes is
+/// ever readable by another user, and the `-wal` and `-shm` files it creates
+/// take the same mode.
+#[cfg(unix)]
+fn owner_only(path: &Path) -> std::io::Result<()> {
+    use std::fs::{OpenOptions, Permissions};
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)?;
+    if file.metadata()?.permissions().mode() & 0o777 != 0o600 {
+        file.set_permissions(Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+
+/// [IMPL] Windows keeps the file under the instance directory's own ACL.
+#[cfg(not(unix))]
+fn owner_only(_path: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 /// Runs the [`MIGRATIONS`] `conn` has not run yet, in one transaction. A
@@ -169,9 +175,9 @@ fn migrate(conn: &mut Connection) -> Result<(), OpenError> {
     Ok(())
 }
 
-/// The persisted state, each chat with its newest [`LOADED_PER_CHAT`] messages.
+/// The persisted conversations. Their messages stay in `chat.db`, read a page
+/// at a time.
 pub(crate) fn load_state(conn: &Connection) -> rusqlite::Result<AppState> {
-    let store = MessageStore::new(conn);
     let mut chats = HashMap::new();
     let mut stmt = conn
         .prepare("SELECT chat_id, kind, nickname, name, description, peer, protocol FROM chats")?;
@@ -184,19 +190,11 @@ pub(crate) fn load_state(conn: &Connection) -> rusqlite::Result<AppState> {
             description: row.get(4)?,
             peer: row.get(5)?,
             protocol: row.get(6)?,
-            messages: Vec::new(),
-            older_messages: 0,
             history_only: false,
         })
     })?;
     for session in rows {
-        let mut session = session?;
-        session.messages = store
-            .messages(&session.chat_id, None, LOADED_PER_CHAT)?
-            .into_iter()
-            .map(|stored| display_message(stored.message, stored.delivered))
-            .collect();
-        session.older_messages = store.count(&session.chat_id)? - session.messages.len();
+        let session = session?;
         chats.insert(session.chat_id.clone(), session);
     }
 
@@ -233,18 +231,72 @@ pub(crate) fn save_chat(conn: &Connection, session: &ChatSession) -> rusqlite::R
 }
 
 /// Record a message, and write its chat's row when `session` is given, in one
-/// transaction.
+/// transaction. Returns the message's seq, which the store never gives twice.
 pub(crate) fn record_message(
     conn: &mut Connection,
     session: Option<&ChatSession>,
     message: &Message,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<u64> {
     let tx = conn.transaction()?;
     if let Some(session) = session {
         save_chat(&tx, session)?;
     }
-    MessageStore::new(&tx).record(message)?;
-    tx.commit()
+    let seq = MessageStore::new(&tx).record(message)?;
+    tx.commit()?;
+    Ok(seq as u64)
+}
+
+/// [G1035; Fable C1] Up to `limit` conversations, in the order of their row in
+/// `chats`: past `after` when given. Each with the row's id, the cursor a page
+/// ends on. `chats` is a rowid table that is never vacuumed, and its upsert
+/// updates a row in place, so a conversation keeps its place while it exists.
+pub(crate) fn conversation_page(
+    conn: &Connection,
+    after: Option<u64>,
+    limit: usize,
+) -> rusqlite::Result<Vec<(u64, String)>> {
+    let after = after.map_or(0, |a| i64::try_from(a).unwrap_or(i64::MAX));
+    conn.prepare("SELECT rowid, chat_id FROM chats WHERE rowid > ?1 ORDER BY rowid LIMIT ?2")?
+        .query_map(params![after, limit as i64], |row| {
+            Ok((row.get::<_, i64>(0)? as u64, row.get(1)?))
+        })?
+        .collect()
+}
+
+/// Up to `limit` messages of `chat_id`, oldest first: the newest when `before`
+/// is absent, else those whose seq is below it.
+pub(crate) fn messages(
+    conn: &Connection,
+    chat_id: &str,
+    before: Option<u64>,
+    limit: usize,
+) -> rusqlite::Result<Vec<StoredMessage>> {
+    let before = before.map(|b| i64::try_from(b).unwrap_or(i64::MAX));
+    MessageStore::new(conn).messages(chat_id, before, limit)
+}
+
+/// Whether `chat_id` holds a message below `seq`.
+pub(crate) fn has_before(conn: &Connection, chat_id: &str, seq: u64) -> rusqlite::Result<bool> {
+    Ok(!messages(conn, chat_id, Some(seq), 1)?.is_empty())
+}
+
+/// The message `seq` of `chat_id`; `None` when that conversation does not hold it.
+pub(crate) fn message_at(
+    conn: &Connection,
+    chat_id: &str,
+    seq: u64,
+) -> rusqlite::Result<Option<StoredMessage>> {
+    let Some(above) = seq.checked_add(1) else {
+        return Ok(None);
+    };
+    Ok(messages(conn, chat_id, Some(above), 1)?
+        .pop()
+        .filter(|m| m.seq as u64 == seq))
+}
+
+/// How many messages `chat_id` holds.
+pub(crate) fn count(conn: &Connection, chat_id: &str) -> rusqlite::Result<usize> {
+    MessageStore::new(conn).count(chat_id)
 }
 
 /// Delete a chat and its messages, and keep its tombstone, in one transaction.
@@ -272,30 +324,30 @@ pub(crate) fn save_account_seed(conn: &Connection, seed: &[u8; 32]) -> rusqlite:
     Ok(())
 }
 
-/// Mark the message `message_id` of `convo_id` delivered. `false` when no
-/// message has that id, or it was marked already.
+/// Mark the message `message_id` of `convo_id` delivered, and return its seq.
+/// `None` when no message has that id, or it was marked already.
 pub(crate) fn mark_delivered(
     conn: &Connection,
     convo_id: &str,
     message_id: &str,
-) -> rusqlite::Result<bool> {
-    MessageStore::new(conn).mark_delivered(convo_id, message_id)
-}
-
-/// A stored message as `get_messages` shows it, its sender named by account.
-pub(crate) fn display_message(message: Message, delivered: bool) -> DisplayMessage {
-    DisplayMessage {
-        from_self: message.direction == Direction::Sent,
-        content: String::from_utf8_lossy(&message.content).into_owned(),
-        timestamp_ms: message.timestamp_ms as u64,
-        sender: message.sender_account,
-        message_id: message.message_id,
-        delivered,
+) -> rusqlite::Result<Option<u64>> {
+    if !MessageStore::new(conn).mark_delivered(convo_id, message_id)? {
+        return Ok(None);
     }
+    conn.query_row(
+        "SELECT seq FROM message_store_messages WHERE convo_id = ?1 AND message_id = ?2
+         ORDER BY seq DESC LIMIT 1",
+        params![convo_id, message_id],
+        |row| row.get::<_, i64>(0),
+    )
+    .optional()
+    .map(|seq| seq.map(|s| s as u64))
 }
 
 #[cfg(test)]
 mod tests {
+    use message_store::Direction;
+
     use super::*;
 
     const KEY: &str = "rust-chat-test";
@@ -309,8 +361,6 @@ mod tests {
             description: None,
             protocol: None,
             peer: None,
-            messages: Vec::new(),
-            older_messages: 0,
             history_only: false,
         }
     }
@@ -424,37 +474,87 @@ mod tests {
         assert_eq!(group.name.as_deref(), Some("Book Club"));
         assert_eq!(group.description.as_deref(), Some("Weekly reads"));
         assert_eq!(group.protocol.as_deref(), Some("GroupV3"));
-        assert!(group.messages.is_empty());
         let direct = &state.chats["direct"];
         assert_eq!(direct.kind, ConversationKind::Direct);
         assert_eq!(direct.peer.as_deref(), Some("raya-account"));
-        let read_back: Vec<_> = direct
-            .messages
-            .iter()
-            .map(|m| (m.from_self, m.content.as_str(), m.sender.as_deref()))
+        let conn = open(&path, KEY).unwrap();
+        let read_back: Vec<_> = messages(&conn, "direct", None, 10)
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.message.direction, m.message.content, m.message.sender_account))
             .collect();
-        assert_eq!(read_back, [(false, "hi saro", Some("raya-account"))]);
+        assert_eq!(
+            read_back,
+            [(Direction::Received, b"hi saro".to_vec(), Some("raya-account".into()))]
+        );
     }
 
     #[test]
-    fn a_long_chat_loads_its_newest_page_and_counts_the_rest() {
+    fn a_message_is_found_by_its_seq_in_its_own_chat_only() {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = open(&dir.path().join("chat.db"), KEY).unwrap();
-        let tx = conn.transaction().unwrap();
-        save_chat(&tx, &chat("direct", ConversationKind::Direct)).unwrap();
-        for i in 0..=LOADED_PER_CHAT {
-            MessageStore::new(&tx)
-                .record(&message("direct", &format!("m{i}")))
-                .unwrap();
+        let a = record_message(&mut conn, Some(&chat("a", ConversationKind::Direct)), &message("a", "one")).unwrap();
+        let b = record_message(&mut conn, Some(&chat("b", ConversationKind::Direct)), &message("b", "two")).unwrap();
+
+        assert_eq!(message_at(&conn, "a", a).unwrap().map(|m| m.seq as u64), Some(a));
+        assert!(message_at(&conn, "a", b).unwrap().is_none());
+        assert!(message_at(&conn, "b", a).unwrap().is_none());
+        assert!(message_at(&conn, "a", u64::MAX).unwrap().is_none());
+        assert!(has_before(&conn, "b", b + 1).unwrap());
+        assert!(!has_before(&conn, "b", b).unwrap());
+        assert_eq!(count(&conn, "a").unwrap(), 1);
+    }
+
+    #[test]
+    fn conversations_keep_their_place_when_their_row_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("chat.db"), KEY).unwrap();
+        for id in ["a", "b", "c"] {
+            save_chat(&conn, &chat(id, ConversationKind::Direct)).unwrap();
         }
-        tx.commit().unwrap();
+        let before = conversation_page(&conn, None, 10).unwrap();
 
-        let state = load_state(&conn).unwrap();
+        save_chat(
+            &conn,
+            &ChatSession {
+                nickname: Some("renamed".into()),
+                ..chat("a", ConversationKind::Direct)
+            },
+        )
+        .unwrap();
 
-        let direct = &state.chats["direct"];
-        assert_eq!(direct.messages.len(), LOADED_PER_CHAT);
-        assert_eq!(direct.messages[0].content, "m1");
-        assert_eq!(direct.older_messages, 1);
+        assert_eq!(conversation_page(&conn, None, 10).unwrap(), before);
+        let ids: Vec<_> = before.iter().map(|(_, id)| id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c"]);
+        let past_first = conversation_page(&conn, Some(before[0].0), 1).unwrap();
+        assert_eq!(past_first, [before[1].clone()]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn chat_db_is_the_owners_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |name: &str| {
+            std::fs::metadata(dir.path().join(name))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        let path = dir.path().join("chat.db");
+        let mut conn = open(&path, KEY).unwrap();
+        record_message(&mut conn, Some(&chat("a", ConversationKind::Direct)), &message("a", "hi")).unwrap();
+        assert_eq!(mode("chat.db"), 0o600);
+        assert_eq!(mode("chat.db-wal"), 0o600);
+        drop(conn);
+
+        let older = dir.path().join("older.db");
+        std::fs::write(&older, b"").unwrap();
+        std::fs::set_permissions(&older, std::fs::Permissions::from_mode(0o644)).unwrap();
+        drop(open(&older, KEY).unwrap());
+        assert_eq!(mode("older.db"), 0o600);
     }
 
     #[test]

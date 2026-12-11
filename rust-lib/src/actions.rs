@@ -6,62 +6,105 @@
 //!
 //! All `services.publish(...)` event emissions happen strictly AFTER releasing
 //! any held mutex.
+//!
+//! [`start`] is what `_init` runs, and [`stop`] what `_destroy` runs [G1035].
+//! `start` waits on nothing outside the machine [Fable C5]: it opens `chat.db`
+//! and the account kept there, and leaves the contact registry and
+//! `delivery_module` to threads. Until libchat's client is built, the reads
+//! answer from `chat.db` and the methods that need libchat answer
+//! [`CoreError::NotStarted`].
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use account_log::{
-    AccountEntry, AccountLog, AccountLogDraft, AccountLogError, Ed25519SigningKey, EntryData,
+    AccountAddr, AccountEntry, AccountLog, AccountLogDraft, AccountLogError, Ed25519SigningKey,
+    EntryData,
 };
 use components::{CachedAuth, HttpAuthClient};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use logos_account::{
     Account, AccountError, AccountProvider, AccountPublisher, AccountResolver, ChatRead, ChatWrite,
     Ed25519VerifyingKey, ProfileRead, ProfileWrite,
 };
 use logos_generic_chat::{
-    ChatClientBuilder, ClientError, ContactRegistry, DebugData, GroupMetadata, Installation,
-    PendingInstallation, RegistryPublishMode, SqliteStore, StorageConfig,
+    AuthService, ChatClient, ChatClientBuilder, ClientError, ContactRegistry, ConversationStore,
+    DebugData, DeliveryReport, Event, GroupMetadata, InboundPayload, Installation,
+    PendingInstallation, RegistrationService, RegistryPublishMode, SqliteStore, StorageConfig,
+    Transport,
 };
-use message_store::Direction;
+use logos_sdk::cbor::SizeSink;
+use logos_sdk::typed::{BoundedText, Encode};
+use logos_sdk::wipe::zero_bytes;
+use message_store::{Direction, StoredMessage};
 
 use crate::delivery::{DeliveryClientHandle, SdkDelivery, SdkPublisher, SendOutcomes, Subscribes};
 use crate::display_name::DisplayNameError;
 use crate::generated::chat_module_types::chat as t;
 use crate::inbound::BootstrapCmd;
 use crate::logos_module::{
-    bounded_text_or_empty, bounded_text_truncate, config_contact_registry_url, map_delivery_state,
-    state_dir,
+    bounded_text_or_empty, bounded_text_truncate, map_delivery_state, truncate_utf8,
 };
 use crate::module::{
     module, now_ms, short_label, with_display, with_display_mut, Client, DeliveryState,
     DeliveryStateKind, Display, ModuleState, LIBCHAT_PERSISTENCE_ENABLED,
 };
 use crate::names::Names;
-use crate::persistence::{self, display_message, ChatSession, ConversationKind};
+use crate::persistence::{self, ChatSession, ConversationKind};
 
 /// The devnet registry: DirectV1 publishes this installation's key package there
 /// and fetches a peer's, and every account's log lives there too. Used unless
-/// `LOGOS_CHAT_CONTACT_REGISTRY_URL` or `chat.configuration.contact_registry_url`
-/// names another one.
-const DEFAULT_REGISTRY_URL: &str = "https://devnet.chat-kc.logos.co";
-
-/// Environment variable overriding [`DEFAULT_REGISTRY_URL`] and config, read at `init`.
-const REGISTRY_URL_ENV: &str = "LOGOS_CHAT_CONTACT_REGISTRY_URL";
+/// `chat.configuration.contact_registry_url` names another one, which is the
+/// only other source [G1035].
+pub(crate) const DEFAULT_REGISTRY_URL: &str = "https://devnet.chat-kc.logos.co";
 
 /// How long a held account log confirms a peer's signer before re-fetching,
 /// and so how long a revoked signer can still pass.
 const AUTH_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 
-/// Failure modes for the steady-state methods (post-`initialize`).
+/// How long `_destroy` waits for the stop to finish [IMPL]. Half the Runtime's
+/// default stop deadline (10 s), so a stop that cannot finish (a libchat call
+/// or a registry request stuck on the network) still leaves `_destroy` inside
+/// it [G1035].
+pub(crate) const STOP_BUDGET: Duration = Duration::from_secs(5);
+
+/// The first and the longest wait between two tries to start libchat [IMPL].
+const FIRST_RETRY: Duration = Duration::from_secs(1);
+const LONGEST_RETRY: Duration = Duration::from_secs(60);
+
+/// [G1035; Fable C1] A page's limit when the request names none, and the most
+/// it may name.
+const DEFAULT_PAGE: usize = 64;
+const MAX_PAGE: usize = 256;
+
+/// [G1035; Fable C1] The most an encoded page may take: the module stops adding
+/// items when the next would pass it, and one item always fits.
+pub(crate) const PAGE_BYTES: usize = 8 * 1024 * 1024;
+
+/// What a page's response map takes besides its items, at most: the map head,
+/// the keys, the array head and `older` or `next` [IMPL].
+const PAGE_OVERHEAD: usize = 64;
+
+/// Failure modes for the steady-state methods.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum CoreError {
-    #[error("module not initialised")]
-    NotInit,
+    /// [G1035; Fable C5] libchat's client is built after `_init` returns, once
+    /// the contact registry has endorsed this launch's installation.
+    #[error(
+        "chat has not started yet: the contact registry has not endorsed this launch's \
+         installation (retried until it does)"
+    )]
+    NotStarted,
+    #[error("chat_module is stopping")]
+    Closed,
     #[error("conversation not found")]
     NotFound,
+    #[error("{0}")]
+    InvalidArgument(String),
     #[error("{0}")]
     Internal(String),
     #[error(transparent)]
@@ -76,16 +119,13 @@ pub(crate) enum CoreError {
     Account(#[from] AccountError),
 }
 
-/// Failure modes for [`initialize`].
+/// Failure modes for [`start`], and for one try to start libchat.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum InitError {
-    #[error("host did not assign a state directory; start the host with a session or state dir")]
-    NoPersistencePath,
+    #[error("chat_module already runs in this process")]
+    AlreadyRunning,
     #[error("{0}")]
     Internal(String),
-    #[error("{0}")]
-    #[allow(dead_code)]
-    Delivery(String),
 }
 
 /// Character cap for a conversation-list preview. Mirrored on the UI so live and
@@ -94,121 +134,397 @@ const PREVIEW_MAX_CHARS: usize = 160;
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 
-pub(crate) fn initialize() -> Result<ModuleState, InitError> {
-    let persistence_path = state_dir().ok_or(InitError::NoPersistencePath)?;
-    fs::create_dir_all(&persistence_path)
+/// What `_init` passes [`start`]: the checked configuration and the host's
+/// state directory.
+pub(crate) struct Settings {
+    pub state_dir: String,
+    pub registry_url: String,
+}
+
+/// The threads and channels of a start, which [`stop`] ends.
+struct Running {
+    instance: u64,
+    stop: Arc<AtomicBool>,
+    /// Dropped by [`stop`], which ends the starter's wait between two tries.
+    starter_wake: Option<Sender<()>>,
+    bootstrap_tx: Sender<BootstrapCmd>,
+    delivery_handle: DeliveryClientHandle,
+    subscribes: Subscribes,
+    bridge: Option<JoinHandle<()>>,
+    starter: Option<JoinHandle<()>>,
+    names: Option<JoinHandle<()>>,
+}
+
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+static NEXT_INSTANCE: AtomicU64 = AtomicU64::new(1);
+
+/// Starts chat [G1035]: opens `chat.db` (the owner's only) and the account kept
+/// there, makes the account when there is none, and seeds what the read methods
+/// answer from. Then starts the delivery bridge, the display-name reader and
+/// the starter, which builds libchat's client, and returns without waiting for
+/// any of them [Fable C5]. Fails only on what is on this machine: a state
+/// directory that cannot be made, or a `chat.db` that does not open.
+pub(crate) fn start(settings: Settings) -> Result<(), InitError> {
+    let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    if running.is_some() {
+        return Err(InitError::AlreadyRunning);
+    }
+
+    let state_dir = settings.state_dir;
+    fs::create_dir_all(&state_dir)
         .map_err(|e| InitError::Internal(format!("cannot create state directory: {e}")))?;
 
-    // Static key derived from the persistence path, for `identity.db` and
-    // `chat.db`. Not secret; satisfies SQLCipher's keying requirement.
-    let key = format!("rust-chat-{}", persistence_path.replace('/', "_"));
-
-    let storage = if LIBCHAT_PERSISTENCE_ENABLED {
-        let db_path = format!("{persistence_path}/identity.db");
-        SqliteStore::new(StorageConfig::Encrypted {
-            path: db_path,
-            key: key.clone(),
-        })
-        .map_err(|e| InitError::Internal(format!("open store failed: {e}")))?
-    } else {
-        SqliteStore::in_memory()
-    };
+    // Static key derived from the state directory, for `chat.db` (and
+    // `identity.db` were libchat's own state kept). Not secret; satisfies
+    // SQLCipher's keying requirement. The file's mode is what protects it.
+    let key = format!("rust-chat-{}", state_dir.replace('/', "_"));
+    let chat_db = persistence::open(&PathBuf::from(&state_dir).join("chat.db"), &key)
+        .map_err(|e| InitError::Internal(format!("open chat.db failed: {e}")))?;
+    let signing_key = account_key(&chat_db)?;
+    let address = AccountAddr::from(&signing_key.verifying_key()).to_string();
+    let mut state = persistence::load_state(&chat_db)
+        .map_err(|e| InitError::Internal(format!("read chat.db failed: {e}")))?;
+    // No client holds a conversation yet; the starter clears this for each one
+    // libchat holds once it runs.
+    for session in state.chats.values_mut() {
+        session.history_only = true;
+    }
 
     let (inbound_tx, inbound_rx) = crossbeam_channel::unbounded();
     let (subscribe_tx, subscribe_rx) = crossbeam_channel::unbounded();
     let (reports_tx, reports_rx) = crossbeam_channel::unbounded();
     let (bootstrap_tx, bootstrap_rx) = crossbeam_channel::unbounded();
-
+    let (wake_tx, wake_rx) = crossbeam_channel::bounded(0);
     let delivery_handle = DeliveryClientHandle::default();
     let subscribes = Subscribes::new(delivery_handle.clone());
     let outcomes = SendOutcomes::default();
-
-    let chat_db = persistence::open(&PathBuf::from(format!("{persistence_path}/chat.db")), &key)
-        .map_err(|e| InitError::Internal(format!("open chat.db failed: {e}")))?;
-    let registry_url = resolve_registry_url(
-        env_override(REGISTRY_URL_ENV),
-        config_contact_registry_url(),
-    );
-    tracing::info!("contact registry: {registry_url}");
-    let auth = HttpAuthClient::new(&registry_url);
-    let start = start_installation(&chat_db, auth.clone())?;
-    let transport = SdkDelivery::new(
-        inbound_rx,
-        reports_rx,
-        SdkPublisher::new(
-            subscribe_tx,
-            subscribes.clone(),
-            delivery_handle.clone(),
-            outcomes.clone(),
-            reports_tx.clone(),
-        ),
-    );
-    // Submit over the registry's HTTP API, which acknowledges each bundle.
-    let registry = ContactRegistry::new(
-        transport.publisher(),
-        &registry_url,
-        RegistryPublishMode::Http,
-    );
-    let (client, events) = ChatClientBuilder::new(start.installation)
-        .transport(transport)
-        .registration(registry)
-        .auth(CachedAuth::new(auth, AUTH_CACHE_TTL))
-        .storage(storage)
-        .build()
-        .map_err(|e| InitError::Internal(format!("client build failed: {e}")))?;
-
-    let address = client.addr().to_string();
-
-    let mut state = persistence::load_state(&chat_db)
-        .map_err(|e| InitError::Internal(format!("read chat.db failed: {e}")))?;
-    let live = client
-        .list_all_conversations()
-        .map_err(|e| InitError::Internal(format!("list_all_conversations failed: {e}")))?;
-    for session in state.chats.values_mut() {
-        session.history_only = !live.contains(&session.chat_id);
-        if !session.history_only {
-            let protocol = client
-                .convo_type(&session.chat_id)
-                .map_err(|e| InitError::Internal(format!("reading {}: {e}", session.chat_id)))?;
-            session.protocol = Some(protocol.to_owned());
-        }
-    }
-
     let stop = Arc::new(AtomicBool::new(false));
-    let inbound_thread = crate::inbound::spawn_bridge(
+    let instance = NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed);
+
+    let (name_reads, names_thread) =
+        crate::names::spawn(HttpAuthClient::new(&settings.registry_url));
+    with_display_mut(|d| {
+        *d = Display {
+            instance,
+            state,
+            chat_db: Some(chat_db),
+            delivery_state: DeliveryState::initialising(),
+            address,
+            own_name: String::new(),
+            names: Names::new(name_reads),
+        }
+    });
+
+    let bridge = crate::inbound::spawn_bridge(
         stop.clone(),
         bootstrap_rx,
         inbound_tx,
         subscribe_rx,
         subscribes.clone(),
         delivery_handle.clone(),
-        outcomes,
-        reports_tx,
+        outcomes.clone(),
+        reports_tx.clone(),
     );
-    let event_thread = crate::inbound::spawn_events(events, subscribes.clone());
-    let (name_reads, names_thread) = crate::names::spawn(HttpAuthClient::new(&registry_url));
+    let _ = bootstrap_tx.send(BootstrapCmd::Connect);
 
-    // Seed the display state read by the getters.
-    with_display_mut(|d| {
-        d.state = state;
-        d.chat_db = Some(chat_db);
-        d.delivery_state = DeliveryState::initialising();
-        d.address = address;
-        d.own_name = start.name;
-        d.names = Names::new(name_reads);
+    tracing::info!("contact registry: {}", settings.registry_url);
+    let starter = spawn_starter(Starter {
+        instance,
+        signing_key,
+        registry_url: settings.registry_url,
+        state_dir,
+        key,
+        stop: stop.clone(),
+        wake: wake_rx,
+        inbound_rx,
+        reports_rx,
+        publisher: SdkPublisher::new(
+            subscribe_tx,
+            subscribes.clone(),
+            delivery_handle.clone(),
+            outcomes,
+            reports_tx,
+        ),
+        subscribes: subscribes.clone(),
     });
 
-    Ok(ModuleState {
-        client,
-        account: start.account,
-        delivery_handle,
+    *running = Some(Running {
+        instance,
+        stop,
+        starter_wake: Some(wake_tx),
         bootstrap_tx,
-        inbound_stop: stop,
-        inbound_thread: Some(inbound_thread),
-        event_thread: Some(event_thread),
+        delivery_handle,
         subscribes,
-        names_thread: Some(names_thread),
+        bridge: Some(bridge),
+        starter: Some(starter),
+        names: Some(names_thread),
+    });
+    tracing::info!("chat_module started; libchat starts once the contact registry answers");
+    Ok(())
+}
+
+/// Stops what [`start`] started [G1035]: what `chat.shutdown` did. Signals the
+/// bridge, the starter and the event consumer, cancels the calls in flight to
+/// `delivery_module`, then joins the threads, drops libchat's client and closes
+/// `chat.db` on a thread of its own. Waits for that up to `budget` and returns
+/// either way, so a `delivery_module` or a registry that hangs never holds
+/// `_destroy` past its deadline [IMPL]. Returns whether everything stopped in
+/// time; what did not goes on stopping, and touches nothing a later start owns.
+pub(crate) fn stop(budget: Duration) -> bool {
+    let Some(mut running) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+        return true;
+    };
+    running.stop.store(true, Ordering::SeqCst);
+    running.starter_wake.take();
+    let _ = running.bootstrap_tx.send(BootstrapCmd::Stop);
+    running.delivery_handle.clear();
+    running.subscribes.close();
+
+    let (done_tx, done_rx) = crossbeam_channel::bounded(1);
+    let spawned = thread::Builder::new()
+        .name("rust-chat-stop".into())
+        .spawn(move || {
+            teardown(running);
+            let _ = done_tx.send(());
+        });
+    if let Err(e) = spawned {
+        tracing::error!("stop: cannot start the stopping thread: {e}");
+        return false;
+    }
+    match done_rx.recv_timeout(budget) {
+        Ok(()) => {
+            tracing::info!("chat_module stopped");
+            true
+        }
+        Err(_) => {
+            tracing::warn!(
+                "chat_module did not stop within {} ms; _destroy returns and the rest \
+                 stops when what it waits on answers",
+                budget.as_millis()
+            );
+            false
+        }
+    }
+}
+
+fn teardown(mut running: Running) {
+    if let Some(bridge) = running.bridge.take() {
+        let _ = bridge.join();
+    }
+    if let Some(starter) = running.starter.take() {
+        let _ = starter.join();
+    }
+    if let Some(mut started) = module().take(running.instance) {
+        // Ends libchat's worker, and with it the event stream the consumer reads.
+        drop(started.client);
+        if let Some(events) = started.event_thread.take() {
+            let _ = events.join();
+        }
+    }
+    // Closes chat.db, and drops the display-name reader's channel, which ends it.
+    with_display_mut(|d| {
+        if d.instance == running.instance {
+            *d = Display::default();
+        }
+    });
+    if let Some(names) = running.names.take() {
+        let _ = names.join();
+    }
+}
+
+/// The account kept in `chat.db`, made and kept there when there is none.
+fn account_key(chat_db: &rusqlite::Connection) -> Result<Ed25519SigningKey, InitError> {
+    let seed = persistence::account_seed(chat_db)
+        .map_err(|e| InitError::Internal(format!("read account from chat.db failed: {e}")))?;
+    Ok(match seed {
+        Some(mut seed) => {
+            let key = Ed25519SigningKey::from_seed(&seed);
+            zero_bytes(&mut seed);
+            key
+        }
+        None => {
+            let signing_key = Ed25519SigningKey::generate();
+            persistence::save_account_seed(chat_db, &signing_key.seed())
+                .map_err(|e| InitError::Internal(format!("keep account in chat.db failed: {e}")))?;
+            signing_key
+        }
     })
+}
+
+/// What the starter tries until it succeeds: endorse a new installation in the
+/// account's log and build libchat's client on it.
+struct Starter {
+    instance: u64,
+    signing_key: Ed25519SigningKey,
+    registry_url: String,
+    state_dir: String,
+    key: String,
+    stop: Arc<AtomicBool>,
+    wake: Receiver<()>,
+    // Kept here, and cloned into each try's transport, so a failed try loses
+    // nothing the bridge already queued.
+    inbound_rx: Receiver<InboundPayload>,
+    reports_rx: Receiver<DeliveryReport>,
+    publisher: SdkPublisher,
+    subscribes: Subscribes,
+}
+
+struct Started {
+    client: Client,
+    events: Receiver<Event>,
+    account: Account<HttpAuthClient>,
+    name: String,
+}
+
+fn spawn_starter(starter: Starter) -> JoinHandle<()> {
+    thread::Builder::new()
+        .name("rust-chat-starter".into())
+        .spawn(move || starter.run())
+        .expect("failed to spawn starter thread")
+}
+
+impl Starter {
+    /// [G1035; Fable C5] Tries until libchat runs or the module stops, waiting
+    /// longer after each failure [IMPL].
+    fn run(self) {
+        let mut wait = FIRST_RETRY;
+        loop {
+            if self.stop.load(Ordering::SeqCst) {
+                return;
+            }
+            match self.attempt() {
+                Ok(started) => {
+                    self.install(started);
+                    return;
+                }
+                Err(e) => tracing::warn!(
+                    "chat has not started, trying again in {} s: {e}",
+                    wait.as_secs()
+                ),
+            }
+            match self.wake.recv_timeout(wait) {
+                Err(RecvTimeoutError::Timeout) => {}
+                _ => return,
+            }
+            wait = (wait * 2).min(LONGEST_RETRY);
+        }
+    }
+
+    fn attempt(&self) -> Result<Started, InitError> {
+        let auth = HttpAuthClient::new(&self.registry_url);
+        let key = Ed25519SigningKey::from_seed(&self.signing_key.seed());
+        let start = start_installation(key, auth.clone())?;
+        if self.stop.load(Ordering::SeqCst) {
+            return Err(InitError::Internal("stopped".into()));
+        }
+        let transport = SdkDelivery::new(
+            self.inbound_rx.clone(),
+            self.reports_rx.clone(),
+            self.publisher.clone(),
+        );
+        // Submit over the registry's HTTP API, which acknowledges each bundle.
+        let registry = ContactRegistry::new(
+            transport.publisher(),
+            &self.registry_url,
+            RegistryPublishMode::Http,
+        );
+        let (client, events) = ChatClientBuilder::new(start.installation)
+            .transport(transport)
+            .registration(registry)
+            .auth(CachedAuth::new(auth, AUTH_CACHE_TTL))
+            .storage(self.storage()?)
+            .build()
+            .map_err(|e| InitError::Internal(format!("client build failed: {e}")))?;
+        Ok(Started {
+            client,
+            events,
+            account: start.account,
+            name: start.name,
+        })
+    }
+
+    fn storage(&self) -> Result<SqliteStore, InitError> {
+        if !LIBCHAT_PERSISTENCE_ENABLED {
+            return Ok(SqliteStore::in_memory());
+        }
+        SqliteStore::new(StorageConfig::Encrypted {
+            path: format!("{}/identity.db", self.state_dir),
+            key: self.key.clone(),
+        })
+        .map_err(|e| InitError::Internal(format!("open store failed: {e}")))
+    }
+
+    /// Hands the client to the methods, unless the module stopped meanwhile,
+    /// and makes live each conversation libchat holds.
+    fn install(&self, started: Started) {
+        let Started {
+            client,
+            events,
+            account,
+            name,
+        } = started;
+        let live: Vec<(String, Option<String>)> = client
+            .list_all_conversations()
+            .unwrap_or_else(|e| {
+                tracing::warn!("list_all_conversations failed: {e}");
+                Vec::new()
+            })
+            .into_iter()
+            .map(|id| {
+                let protocol = client.convo_type(&id).ok().map(str::to_owned);
+                (id, protocol)
+            })
+            .collect();
+        let event_thread = crate::inbound::spawn_events(events, self.subscribes.clone());
+        let state = ModuleState {
+            instance: self.instance,
+            client,
+            account,
+            event_thread: Some(event_thread),
+        };
+        // `stop` joins this thread before it takes the client, so a client
+        // installed here is one it takes.
+        if self.stop.load(Ordering::SeqCst) {
+            discard(state);
+            return;
+        }
+        if let Err(state) = module().install(state) {
+            tracing::error!("a client is installed already; dropping this one");
+            discard(state);
+            return;
+        }
+
+        let (flipped, address) = with_display_mut(|d| {
+            if d.instance != self.instance {
+                return (Vec::new(), String::new());
+            }
+            d.own_name = name.clone();
+            let mut flipped = Vec::new();
+            for (id, protocol) in live {
+                if let Some(session) = d.state.chats.get_mut(&id) {
+                    if std::mem::take(&mut session.history_only) {
+                        session.protocol = protocol;
+                        flipped.push(id);
+                    }
+                }
+            }
+            (flipped, d.address.clone())
+        });
+        tracing::info!("chat started: this launch's installation is endorsed and libchat runs");
+        for id in flipped {
+            crate::emit_conversation_updated(&id);
+        }
+        if !name.is_empty() && !address.is_empty() {
+            crate::emit_display_name_changed(&address, &name);
+        }
+    }
+}
+
+fn discard(mut state: ModuleState) {
+    drop(state.client);
+    if let Some(events) = state.event_thread.take() {
+        let _ = events.join();
+    }
 }
 
 /// What a launch runs as.
@@ -218,21 +534,10 @@ struct Start<P> {
     name: String,
 }
 
-fn start_installation<P>(chat_db: &rusqlite::Connection, provider: P) -> Result<Start<P>, InitError>
+fn start_installation<P>(signing_key: Ed25519SigningKey, provider: P) -> Result<Start<P>, InitError>
 where
     P: AccountProvider + AccountPublisher + Clone,
 {
-    let seed = persistence::account_seed(chat_db)
-        .map_err(|e| InitError::Internal(format!("read account from chat.db failed: {e}")))?;
-    let signing_key = match seed {
-        Some(seed) => Ed25519SigningKey::from_seed(&seed),
-        None => {
-            let signing_key = Ed25519SigningKey::generate();
-            persistence::save_account_seed(chat_db, &signing_key.seed())
-                .map_err(|e| InitError::Internal(format!("keep account in chat.db failed: {e}")))?;
-            signing_key
-        }
-    };
     let mut account = Account::from_signing_key(signing_key, provider.clone());
     let addr = account.addr();
 
@@ -278,64 +583,6 @@ fn chat_signer_entries(log: &AccountLog) -> Result<Vec<u32>, AccountLogError> {
         .collect())
 }
 
-fn env_override(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
-}
-
-/// Resolves the contact registry URL: environment override > config > devnet default.
-fn resolve_registry_url(env_url: Option<String>, config_url: Option<String>) -> String {
-    env_url
-        .filter(|v| !v.trim().is_empty())
-        .or_else(|| config_url.filter(|v| !v.trim().is_empty()))
-        .unwrap_or_else(|| DEFAULT_REGISTRY_URL.to_owned())
-}
-
-/// Trigger asynchronous connection and bootstrap against `delivery_module` on
-/// the bridge worker thread.
-pub(crate) fn start_delivery_bootstrap(preset: &str) {
-    tracing::info!("init: connecting to logosd-managed delivery_module (preset={preset})");
-    if let Err(e) = with_state(|ms| {
-        let _ = ms.bootstrap_tx.send(BootstrapCmd::Connect);
-    }) {
-        tracing::error!("start_delivery_bootstrap: {e}");
-    }
-}
-
-/// Whether to retry delivery bootstrap: true once for a bootstrap that failed
-/// before the node started, moving `delivery_state` back to `Initialising`.
-pub(crate) fn claim_delivery_retry() -> bool {
-    let (claimed, event) = with_display_mut(|d| {
-        if d.delivery_state.state != DeliveryStateKind::Error || d.delivery_state.started {
-            return (false, None);
-        }
-        let ev = set_delivery_state_locked(d, DeliveryStateKind::Initialising, "");
-        (true, ev)
-    });
-    emit_delivery_state_if_changed(event);
-    claimed
-}
-
-/// Consumes `ms`: signals the bridge worker to stop, clears in-flight delivery
-/// calls, joins the bridge (which unsubscribes and closes its `RouteSet`),
-/// drops the client, joins the event and display-name workers, and resets display.
-pub(crate) fn shutdown(mut ms: ModuleState) {
-    ms.inbound_stop.store(true, Ordering::SeqCst);
-    let _ = ms.bootstrap_tx.send(BootstrapCmd::Stop);
-    ms.delivery_handle.clear();
-    if let Some(handle) = ms.inbound_thread.take() {
-        let _ = handle.join();
-    }
-    drop(ms.client);
-    ms.subscribes.close();
-    if let Some(handle) = ms.event_thread.take() {
-        let _ = handle.join();
-    }
-    with_display_mut(|d| *d = Display::default());
-    if let Some(handle) = ms.names_thread.take() {
-        let _ = handle.join();
-    }
-}
-
 fn with_client<R>(f: impl FnOnce(&mut Client) -> R) -> Result<R, CoreError> {
     with_state(|ms| f(&mut ms.client))
 }
@@ -343,13 +590,13 @@ fn with_client<R>(f: impl FnOnce(&mut Client) -> R) -> Result<R, CoreError> {
 fn with_state<R>(f: impl FnOnce(&mut ModuleState) -> R) -> Result<R, CoreError> {
     match module().with_state_mut(f) {
         Ok(Some(r)) => Ok(r),
-        Ok(None) => Err(CoreError::NotInit),
+        Ok(None) => Err(CoreError::NotStarted),
         Err(_) => Err(CoreError::Internal("module lock poisoned".into())),
     }
 }
 
 fn persist_chat(d: &Display, chat_id: &str) -> Result<(), CoreError> {
-    let chat_db = d.chat_db.as_ref().ok_or(CoreError::NotInit)?;
+    let chat_db = d.chat_db.as_ref().ok_or(CoreError::Closed)?;
     let session = d.state.chats.get(chat_id).ok_or(CoreError::NotFound)?;
     persistence::save_chat(chat_db, session)?;
     Ok(())
@@ -381,20 +628,24 @@ fn chat_message(
     }
 }
 
+/// Records `message` in `chat.db`, with its chat's row when `chat_changed`, and
+/// returns its seq.
 fn record_message(
     d: &mut Display,
-    message: message_store::Message,
+    message: &message_store::Message,
     chat_changed: bool,
-) -> Result<(), CoreError> {
-    let Some(session) = d.state.chats.get_mut(&message.chat_id) else {
-        return Ok(());
-    };
-    let chat_db = d.chat_db.as_mut().ok_or(CoreError::NotInit)?;
-    let recorded =
-        persistence::record_message(chat_db, chat_changed.then_some(&*session), &message);
-    session.messages.push(display_message(message, false));
-    recorded?;
-    Ok(())
+) -> Result<u64, CoreError> {
+    let Display { state, chat_db, .. } = d;
+    let session = state
+        .chats
+        .get(&message.chat_id)
+        .ok_or(CoreError::NotFound)?;
+    let chat_db = chat_db.as_mut().ok_or(CoreError::Closed)?;
+    Ok(persistence::record_message(
+        chat_db,
+        chat_changed.then_some(session),
+        message,
+    )?)
 }
 
 fn check_live(convo_id: &str) -> Result<(), CoreError> {
@@ -455,6 +706,19 @@ pub(crate) fn set_display_name(name: &str) -> Result<(), CoreError> {
 
 // ── Conversations ────────────────────────────────────────────────────────────
 
+fn session(chat_id: &str, kind: ConversationKind) -> ChatSession {
+    ChatSession {
+        chat_id: chat_id.to_owned(),
+        nickname: None,
+        kind,
+        name: None,
+        description: None,
+        protocol: None,
+        peer: None,
+        history_only: false,
+    }
+}
+
 pub(crate) fn create_conversation(peer_address: &str) -> Result<String, CoreError> {
     let chat_id = with_client(|client| client.create_direct_conversation(peer_address))??;
 
@@ -465,28 +729,14 @@ pub(crate) fn create_conversation(peer_address: &str) -> Result<String, CoreErro
         d.state.chats.insert(
             chat_id.clone(),
             ChatSession {
-                chat_id: chat_id.clone(),
-                nickname: None,
-                kind: ConversationKind::Direct,
-                name: None,
-                description: None,
                 protocol,
                 peer: Some(peer_address.to_owned()),
-                messages: Vec::new(),
-                older_messages: 0,
-                history_only: false,
+                ..session(&chat_id, ConversationKind::Direct)
             },
         );
         persist_chat(d, &chat_id)
     })?;
-    crate::emit_conversation_created(
-        &chat_id,
-        true,
-        &peer_label,
-        ConversationKind::Direct.as_str(),
-        "",
-        "",
-    );
+    crate::emit_conversation_created(&chat_id, true, &peer_label, ConversationKind::Direct.as_str());
 
     Ok(chat_id)
 }
@@ -497,37 +747,39 @@ pub(crate) fn create_group_conversation(name: &str, desc: &str) -> Result<String
     })??;
 
     tracing::info!("created group conversation {chat_id}");
-
-    let label = short_label(&chat_id).to_owned();
     let protocol = protocol(&chat_id);
+    record_group_created(&chat_id, name, desc, protocol)?;
+    Ok(chat_id)
+}
+
+/// Keeps a group this module created, with its name and description, in
+/// `chat.db` and publishes `conversation_created_event`, which names neither
+/// [G986].
+fn record_group_created(
+    chat_id: &str,
+    name: &str,
+    desc: &str,
+    protocol: Option<String>,
+) -> Result<(), CoreError> {
     with_display_mut(|d| {
         d.state.chats.insert(
-            chat_id.clone(),
+            chat_id.to_owned(),
             ChatSession {
-                chat_id: chat_id.clone(),
-                nickname: None,
-                kind: ConversationKind::Group,
                 name: non_empty(name),
                 description: non_empty(desc),
                 protocol,
-                peer: None,
-                messages: Vec::new(),
-                older_messages: 0,
-                history_only: false,
+                ..session(chat_id, ConversationKind::Group)
             },
         );
-        persist_chat(d, &chat_id)
+        persist_chat(d, chat_id)
     })?;
     crate::emit_conversation_created(
-        &chat_id,
+        chat_id,
         true,
-        &label,
+        short_label(chat_id),
         ConversationKind::Group.as_str(),
-        name,
-        desc,
     );
-
-    Ok(chat_id)
+    Ok(())
 }
 
 pub(crate) fn add_group_members(convo_id: &str, peer_addresses: &[&str]) -> Result<(), CoreError> {
@@ -568,18 +820,29 @@ pub(crate) fn list_group_members(convo_id: &str) -> Vec<t::GroupMember> {
 
 pub(crate) fn get_debug_data(convo_id: &str) -> Result<DebugData, CoreError> {
     check_live(convo_id)?;
-    let data = with_client(|client| {
-        let mut data = client.debug_data(convo_id)?;
-        if data.contains_key("members") {
-            let accounts: Vec<(String, String)> = client
-                .members(convo_id)?
-                .into_iter()
-                .map(|member| (member.signer_key.to_string(), member.account.to_string()))
-                .collect();
-            name_accounts(&mut data, &accounts);
-        }
-        Ok::<_, ClientError>(data)
-    })??;
+    Ok(with_client(|client| debug_report(client, convo_id))??)
+}
+
+/// What a conversation reports about itself, each member named by account.
+fn debug_report<T, R, A, S>(
+    client: &ChatClient<T, R, A, S>,
+    convo_id: &str,
+) -> Result<DebugData, ClientError>
+where
+    T: Transport + Send + 'static,
+    R: RegistrationService + Clone + Send + 'static,
+    A: AuthService + Send + 'static,
+    S: ConversationStore + Send + 'static,
+{
+    let mut data = client.debug_data(convo_id)?;
+    if data.contains_key("members") {
+        let accounts: Vec<(String, String)> = client
+            .members(convo_id)?
+            .into_iter()
+            .map(|member| (member.signer_key.to_string(), member.account.to_string()))
+            .collect();
+        name_accounts(&mut data, &accounts);
+    }
     Ok(data)
 }
 
@@ -598,93 +861,243 @@ fn name_accounts(data: &mut DebugData, accounts: &[(String, String)]) {
     }
 }
 
-pub(crate) fn list_conversations() -> Vec<t::Conversation> {
+/// A page's limit, from the one a request names [G1035; Fable C1].
+fn page_limit(limit: Option<u16>) -> Result<usize, CoreError> {
+    match limit.map(usize::from) {
+        None => Ok(DEFAULT_PAGE),
+        Some(n @ 1..=MAX_PAGE) => Ok(n),
+        Some(n) => Err(CoreError::InvalidArgument(format!(
+            "limit is 1 to {MAX_PAGE}, not {n}"
+        ))),
+    }
+}
+
+/// The size of `item` encoded.
+fn encoded_len(item: &impl Encode) -> usize {
+    let mut size = SizeSink::default();
+    item.encode(&mut size);
+    size.0
+}
+
+/// `text` as `BoundedText<MIN, MAX>`, cut to `MAX` bytes on a character
+/// boundary, the cut bytes zeroed. No copy is made.
+fn owned_text<const MIN: u64, const MAX: u64>(text: String) -> Option<BoundedText<MIN, MAX>> {
+    let end = truncate_utf8(&text, MAX as usize).len();
+    let mut bytes = text.into_bytes();
+    zero_bytes(&mut bytes[end..]);
+    bytes.truncate(end);
+    let text = String::from_utf8(bytes).expect("cut on a character boundary");
+    BoundedText::new(text).ok()
+}
+
+/// A stored message's content as text, taken out of `stored` (lossy for bytes
+/// that are not UTF-8, whose buffer is then zeroed).
+fn take_text(stored: &mut StoredMessage) -> String {
+    match String::from_utf8(std::mem::take(&mut stored.message.content)) {
+        Ok(text) => text,
+        Err(e) => {
+            let mut bytes = e.into_bytes();
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            zero_bytes(&mut bytes);
+            text
+        }
+    }
+}
+
+fn message_of(stored: &mut StoredMessage) -> t::Message {
+    let content = owned_text::<0, 65536>(take_text(stored))
+        .unwrap_or_else(|| bounded_text_or_empty::<65536>(""));
+    t::Message {
+        seq: stored.seq as u64,
+        from_self: stored.message.direction == Direction::Sent,
+        content,
+        timestamp_ms: stored.message.timestamp_ms as u64,
+        sender: stored
+            .message
+            .sender_account
+            .as_deref()
+            .and_then(bounded_text_truncate::<1, 256>),
+        message_id: stored
+            .message
+            .message_id
+            .as_deref()
+            .and_then(bounded_text_truncate::<1, 256>),
+        delivered: stored.delivered,
+    }
+}
+
+fn conversation_of(
+    chat_db: &rusqlite::Connection,
+    s: &ChatSession,
+) -> Result<Option<t::Conversation>, CoreError> {
+    let (Some(convo_id), Some(kind)) = (
+        bounded_text_truncate::<1, 256>(&s.chat_id),
+        bounded_text_truncate::<1, 32>(s.kind.as_str()),
+    ) else {
+        return Ok(None);
+    };
+    let total_messages = persistence::count(chat_db, &s.chat_id)? as u64;
+    let (preview, last_activity_ms) = match persistence::messages(chat_db, &s.chat_id, None, 1)?
+        .pop()
+    {
+        Some(mut last) => {
+            let timestamp = last.message.timestamp_ms as u64;
+            let text = take_text(&mut last);
+            let preview: String = text.chars().take(PREVIEW_MAX_CHARS).collect();
+            zero_bytes(&mut text.into_bytes());
+            (owned_text::<0, 640>(preview), timestamp)
+        }
+        None => (None, 0),
+    };
+    Ok(Some(t::Conversation {
+        convo_id,
+        nickname: s.nickname.as_deref().map(bounded_text_or_empty::<256>),
+        total_messages,
+        last_activity_ms,
+        kind,
+        protocol: s
+            .protocol
+            .as_deref()
+            .and_then(bounded_text_truncate::<1, 64>),
+        peer: s.peer.as_deref().and_then(bounded_text_truncate::<1, 256>),
+        name: s.name.as_deref().map(bounded_text_or_empty::<256>),
+        description: s.description.as_deref().map(bounded_text_or_empty::<1024>),
+        preview,
+        history_only: s.history_only,
+    }))
+}
+
+/// [G1035; Fable C1] A page of conversations past `after`, and the cursor of
+/// the next page when more follow.
+pub(crate) fn list_conversations(
+    after: Option<u64>,
+    limit: Option<u16>,
+) -> Result<(Vec<t::Conversation>, Option<u64>), CoreError> {
+    conversations_within(after, limit, PAGE_BYTES)
+}
+
+fn conversations_within(
+    after: Option<u64>,
+    limit: Option<u16>,
+    budget: usize,
+) -> Result<(Vec<t::Conversation>, Option<u64>), CoreError> {
+    let limit = page_limit(limit)?;
     with_display(|d| {
-        d.state
-            .chats
-            .values()
-            .filter_map(|s| {
-                let convo_id = bounded_text_truncate::<1, 256>(&s.chat_id)?;
-                let kind = bounded_text_truncate::<1, 32>(s.kind.as_str())?;
-                let preview_str: Option<String> = s
-                    .messages
-                    .last()
-                    .map(|m| m.content.chars().take(PREVIEW_MAX_CHARS).collect());
-                Some(t::Conversation {
-                    convo_id,
-                    nickname: s.nickname.as_deref().map(bounded_text_or_empty::<256>),
-                    total_messages: (s.older_messages + s.messages.len()) as u64,
-                    last_activity_ms: s.messages.last().map_or(0, |m| m.timestamp_ms),
-                    kind,
-                    protocol: s
-                        .protocol
-                        .as_deref()
-                        .and_then(bounded_text_truncate::<1, 64>),
-                    peer: s
-                        .peer
-                        .as_deref()
-                        .and_then(bounded_text_truncate::<1, 256>),
-                    name: s.name.as_deref().map(bounded_text_or_empty::<256>),
-                    description: s.description.as_deref().map(bounded_text_or_empty::<1024>),
-                    preview: preview_str.as_deref().map(bounded_text_or_empty::<640>),
-                    history_only: s.history_only,
-                })
-            })
-            .collect()
+        let chat_db = d.chat_db.as_ref().ok_or(CoreError::Closed)?;
+        let rows = persistence::conversation_page(chat_db, after, limit + 1)?;
+        let more = rows.len() > limit;
+        let (mut page, mut used, mut cursor, mut cut) = (Vec::new(), PAGE_OVERHEAD, None, false);
+        for (row, chat_id) in rows.into_iter().take(limit) {
+            let Some(session) = d.state.chats.get(&chat_id) else {
+                cursor = Some(row);
+                continue;
+            };
+            let Some(conversation) = conversation_of(chat_db, session)? else {
+                cursor = Some(row);
+                continue;
+            };
+            let size = encoded_len(&conversation);
+            if !page.is_empty() && used + size > budget {
+                cut = true;
+                break;
+            }
+            used += size;
+            page.push(conversation);
+            cursor = Some(row);
+        }
+        Ok((page, if cut || more { cursor } else { None }))
     })
 }
 
-pub(crate) fn get_messages(convo_id: &str) -> Vec<t::Message> {
+/// [IMPL; G1035; Fable C1] A page of a conversation's messages, oldest first,
+/// below `before`, and whether the conversation holds messages before it.
+pub(crate) fn get_messages(
+    convo_id: &str,
+    before: Option<u64>,
+    limit: Option<u16>,
+) -> Result<(Vec<t::Message>, bool), CoreError> {
+    messages_within(convo_id, before, limit, PAGE_BYTES)
+}
+
+fn messages_within(
+    convo_id: &str,
+    before: Option<u64>,
+    limit: Option<u16>,
+    budget: usize,
+) -> Result<(Vec<t::Message>, bool), CoreError> {
+    let limit = page_limit(limit)?;
     with_display(|d| {
-        d.state
-            .chats
-            .get(convo_id)
-            .map(|s| s.messages.as_slice())
-            .unwrap_or(&[])
-            .iter()
-            .map(|m| t::Message {
-                from_self: m.from_self,
-                content: bounded_text_or_empty::<65536>(&m.content),
-                timestamp_ms: m.timestamp_ms,
-                sender: m
-                    .sender
-                    .as_deref()
-                    .and_then(bounded_text_truncate::<1, 256>),
-                message_id: m
-                    .message_id
-                    .as_deref()
-                    .and_then(bounded_text_truncate::<1, 256>),
-                delivered: m.delivered,
-            })
-            .collect()
+        if !d.state.chats.contains_key(convo_id) {
+            return Err(CoreError::NotFound);
+        }
+        let chat_db = d.chat_db.as_ref().ok_or(CoreError::Closed)?;
+        let mut stored = persistence::messages(chat_db, convo_id, before, limit)?;
+        let (mut page, mut used, mut cut) = (Vec::with_capacity(stored.len()), PAGE_OVERHEAD, false);
+        // Newest first, so a page the bytes cut keeps the newest.
+        for m in stored.iter_mut().rev() {
+            let mut message = message_of(m);
+            let size = encoded_len(&message);
+            if !page.is_empty() && used + size > budget {
+                logos_sdk::wipe::Wipe::wipe(&mut message);
+                cut = true;
+                break;
+            }
+            used += size;
+            page.push(message);
+        }
+        for m in &mut stored {
+            zero_bytes(&mut m.message.content);
+        }
+        page.reverse();
+        let older = match page.first() {
+            Some(first) => cut || persistence::has_before(chat_db, convo_id, first.seq)?,
+            None => false,
+        };
+        Ok((page, older))
     })
 }
 
-pub(crate) fn send_message(convo_id: &str, content: &str) -> Result<(), CoreError> {
+/// The message `seq` of `convo_id`, which an event named.
+pub(crate) fn get_message(convo_id: &str, seq: u64) -> Result<t::Message, CoreError> {
+    with_display(|d| {
+        if !d.state.chats.contains_key(convo_id) {
+            return Err(CoreError::NotFound);
+        }
+        let chat_db = d.chat_db.as_ref().ok_or(CoreError::Closed)?;
+        let mut stored = persistence::message_at(chat_db, convo_id, seq)?.ok_or(CoreError::NotFound)?;
+        Ok(message_of(&mut stored))
+    })
+}
+
+/// Sends `content` and returns the seq `chat.db` keeps it under.
+pub(crate) fn send_message(convo_id: &str, content: &str) -> Result<u64, CoreError> {
     check_live(convo_id)?;
 
     let message_id = with_client(|client| client.send_message(convo_id, content.as_bytes()))??;
 
     tracing::info!("sent {} bytes to {convo_id}", content.len());
+    record_sent(convo_id, content.as_bytes(), &message_id)
+}
 
+/// Keeps a message this installation sent and publishes
+/// `message_sent_event`, which names it by seq [G986].
+fn record_sent(convo_id: &str, content: &[u8], message_id: &str) -> Result<u64, CoreError> {
     let ts = now_ms();
-    let message = message_store::Message {
-        message_id: Some(message_id.clone()),
-        ..chat_message(convo_id, Direction::Sent, ts, content.as_bytes())
+    let mut message = message_store::Message {
+        message_id: Some(message_id.to_owned()),
+        ..chat_message(convo_id, Direction::Sent, ts, content)
     };
-    with_display_mut(|d| record_message(d, message, false))?;
-    crate::emit_message_sent(convo_id, content, ts, &message_id);
-    Ok(())
+    let seq = with_display_mut(|d| record_message(d, &message, false));
+    zero_bytes(&mut message.content);
+    let seq = seq?;
+    crate::emit_message_sent(convo_id, seq, ts);
+    Ok(seq)
 }
 
 pub(crate) fn set_conversation_nickname(convo_id: &str, nickname: &str) -> Result<(), CoreError> {
     with_display_mut(|d| {
         let session = d.state.chats.get_mut(convo_id).ok_or(CoreError::NotFound)?;
-        session.nickname = if nickname.is_empty() {
-            None
-        } else {
-            Some(nickname.to_string())
-        };
+        session.nickname = non_empty(nickname);
         persist_chat(d, convo_id)
     })?;
     crate::emit_conversation_updated(convo_id);
@@ -696,7 +1109,7 @@ pub(crate) fn delete_conversation(convo_id: &str) -> Result<(), CoreError> {
         if !d.state.chats.contains_key(convo_id) {
             return Err(CoreError::NotFound);
         }
-        let chat_db = d.chat_db.as_mut().ok_or(CoreError::NotInit)?;
+        let chat_db = d.chat_db.as_mut().ok_or(CoreError::Closed)?;
         persistence::delete_chat(chat_db, convo_id)?;
         d.state.chats.remove(convo_id);
         d.state.deleted.insert(convo_id.to_owned());
@@ -713,7 +1126,6 @@ pub(crate) fn status() -> t::StatusResponse {
         total_conversations: d.state.chats.len() as u64,
         delivery_state: map_delivery_state(d.delivery_state.state),
         detail: bounded_text_or_empty::<1024>(&d.delivery_state.detail),
-        delivery_adopted: d.delivery_state.adopted,
     })
 }
 
@@ -722,12 +1134,11 @@ pub(crate) fn status() -> t::StatusResponse {
 struct PendingDeliveryStateEvent {
     state: DeliveryStateKind,
     detail: String,
-    adopted: bool,
 }
 
 fn emit_delivery_state_if_changed(ev: Option<PendingDeliveryStateEvent>) {
     if let Some(ev) = ev {
-        crate::emit_delivery_state_changed(ev.state, &ev.detail, ev.adopted);
+        crate::emit_delivery_state_changed(ev.state, &ev.detail);
     }
 }
 
@@ -751,7 +1162,6 @@ fn set_delivery_state_locked(
     Some(PendingDeliveryStateEvent {
         state,
         detail: detail.to_owned(),
-        adopted: d.delivery_state.adopted,
     })
 }
 
@@ -760,36 +1170,26 @@ pub(crate) fn update_delivery_state(state: DeliveryStateKind, detail: &str) {
     emit_delivery_state_if_changed(ev);
 }
 
-pub(crate) fn record_delivery_starting(adopted: bool) {
-    let ev = with_display_mut(|d| {
-        d.delivery_state.adopted = adopted;
-        d.delivery_state.starting = true;
-        set_delivery_state_locked(d, DeliveryStateKind::Initialising, "")
-    });
+pub(crate) fn record_delivery_starting() {
+    let ev = with_display_mut(|d| set_delivery_state_locked(d, DeliveryStateKind::Initialising, ""));
     emit_delivery_state_if_changed(ev);
 }
 
 pub(crate) fn record_delivery_running(initial_state: DeliveryStateKind) {
     let ev = with_display_mut(|d| {
-        d.delivery_state.starting = false;
         d.delivery_state.started = true;
-        d.delivery_state.adopted = true;
         set_delivery_state_locked(d, initial_state, "")
     });
     emit_delivery_state_if_changed(ev);
 }
 
 pub(crate) fn record_delivery_error(detail: &str) {
-    let ev = with_display_mut(|d| {
-        d.delivery_state.starting = false;
-        set_delivery_state_locked(d, DeliveryStateKind::Error, detail)
-    });
+    let ev = with_display_mut(|d| set_delivery_state_locked(d, DeliveryStateKind::Error, detail));
     emit_delivery_state_if_changed(ev);
 }
 
 pub(crate) fn record_delivery_node_stopped() {
     let ev = with_display_mut(|d| {
-        d.delivery_state.starting = false;
         d.delivery_state.started = false;
         set_delivery_state_locked(d, DeliveryStateKind::Stopped, "")
     });
@@ -802,8 +1202,6 @@ enum PendingConvoStartedEvent {
         convo_id: String,
         peer_label: String,
         kind: &'static str,
-        name: String,
-        desc: String,
     },
 }
 
@@ -842,16 +1240,10 @@ pub(crate) fn record_conversation_started(convo_id: &str, kind: ConversationKind
         d.state.chats.insert(
             convo_id.to_owned(),
             ChatSession {
-                chat_id: convo_id.to_owned(),
-                nickname: None,
-                kind,
-                name: name.clone(),
-                description: description.clone(),
+                name,
+                description,
                 protocol,
-                peer: None,
-                messages: Vec::new(),
-                older_messages: 0,
-                history_only: false,
+                ..session(convo_id, kind)
             },
         );
         if let Err(e) = persist_chat(d, convo_id) {
@@ -861,8 +1253,6 @@ pub(crate) fn record_conversation_started(convo_id: &str, kind: ConversationKind
             convo_id: convo_id.to_owned(),
             peer_label: short_label(convo_id).to_owned(),
             kind: kind.as_str(),
-            name: name.unwrap_or_default(),
-            desc: description.unwrap_or_default(),
         })
     });
 
@@ -874,15 +1264,15 @@ pub(crate) fn record_conversation_started(convo_id: &str, kind: ConversationKind
             convo_id,
             peer_label,
             kind,
-            name,
-            desc,
         }) => {
-            crate::emit_conversation_created(&convo_id, false, &peer_label, kind, &name, &desc);
+            crate::emit_conversation_created(&convo_id, false, &peer_label, kind);
         }
         None => {}
     }
 }
 
+/// Keeps a message libchat received and publishes `message_received_event`,
+/// which names it by seq [G986].
 pub(crate) fn record_message_received(
     convo_id: &str,
     content: &[u8],
@@ -904,40 +1294,30 @@ pub(crate) fn record_message_received(
             .state
             .chats
             .entry(convo_id.to_owned())
-            .or_insert_with(|| ChatSession {
-                chat_id: convo_id.to_owned(),
-                nickname: None,
-                kind: ConversationKind::default(),
-                name: None,
-                description: None,
-                protocol: None,
-                peer: None,
-                messages: Vec::new(),
-                older_messages: 0,
-                history_only: false,
-            });
+            .or_insert_with(|| session(convo_id, ConversationKind::default()));
         let peer_learned = session.kind == ConversationKind::Direct && session.peer.is_none();
         if peer_learned {
             session.peer = Some(account.to_owned());
             chat_changed = true;
         }
-        let message = message_store::Message {
+        let mut message = message_store::Message {
             sender_account: Some(account.to_owned()),
             sender_installation: Some(installation.to_owned()),
             ..chat_message(convo_id, Direction::Received, ts, content)
         };
-        if let Err(e) = record_message(d, message, chat_changed) {
-            tracing::error!("recording an inbound message failed: {e}");
+        let recorded = record_message(d, &message, chat_changed);
+        zero_bytes(&mut message.content);
+        match recorded {
+            Ok(seq) => Some((seq, ts, peer_learned)),
+            Err(e) => {
+                tracing::error!("recording an inbound message failed: {e}");
+                None
+            }
         }
-        Some((
-            String::from_utf8_lossy(content).into_owned(),
-            ts,
-            peer_learned,
-        ))
     });
 
-    if let Some((text, ts, peer_learned)) = pending {
-        crate::emit_message_received(convo_id, &text, ts, account);
+    if let Some((seq, ts, peer_learned)) = pending {
+        crate::emit_message_received(convo_id, seq, ts, account);
         if peer_learned {
             crate::emit_conversation_updated(convo_id);
         }
@@ -953,63 +1333,44 @@ pub(crate) fn record_members_changed(convo_id: &str) {
     }
 }
 
+/// Marks a sent message delivered and publishes `message_delivered_event`,
+/// which names it by seq [G986].
 pub(crate) fn record_message_delivered(convo_id: &str, message_id: &str) {
-    let should_emit = with_display_mut(|d| {
-        !d.state.deleted.contains(convo_id) && mark_delivered(d, convo_id, message_id)
-    });
-    if should_emit {
-        crate::emit_message_delivered(convo_id, message_id);
-    }
-}
-
-fn mark_delivered(d: &mut Display, convo_id: &str, message_id: &str) -> bool {
-    let stored = match d.chat_db.as_ref() {
-        Some(chat_db) => persistence::mark_delivered(chat_db, convo_id, message_id)
+    let seq = with_display(|d| {
+        if d.state.deleted.contains(convo_id) {
+            return None;
+        }
+        let chat_db = d.chat_db.as_ref()?;
+        persistence::mark_delivered(chat_db, convo_id, message_id)
             .inspect_err(|e| tracing::error!("marking a message delivered failed: {e}"))
-            .unwrap_or(false),
-        None => false,
-    };
-    let shown = d
-        .state
-        .chats
-        .get_mut(convo_id)
-        .and_then(|s| {
-            s.messages
-                .iter_mut()
-                .find(|m| m.message_id.as_deref() == Some(message_id))
-        })
-        .is_some_and(|m| !std::mem::replace(&mut m.delivered, true));
-    stored || shown
+            .ok()
+            .flatten()
+    });
+    if let Some(seq) = seq {
+        crate::emit_message_delivered(convo_id, seq);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-    use std::sync::Mutex;
+    use std::net::TcpListener;
+    use std::time::Instant;
 
-    use account_log::{AccountAddr, SignedAccountLog};
+    use account_log::SignedAccountLog;
+    use logos_generic_chat::{EphemeralRegistry, InProcessDelivery, MessageBus};
+    use logos_sdk::cbor::{decode, DecodeOptions, Value};
 
     use super::*;
+    use crate::module::global_test_lock;
 
     const KEY: &str = "rust-chat-test";
 
-    #[test]
-    fn registry_url_precedence_env_over_config_over_default() {
-        assert_eq!(resolve_registry_url(None, None), DEFAULT_REGISTRY_URL);
-        assert_eq!(
-            resolve_registry_url(None, Some("https://cfg.example.org".into())),
-            "https://cfg.example.org"
-        );
-        assert_eq!(
-            resolve_registry_url(
-                Some("https://env.example.org".into()),
-                Some("https://cfg.example.org".into())
-            ),
-            "https://env.example.org"
-        );
-    }
+    /// A word planted in a group's name and description and a message's
+    /// content, which must leave in no event and no debug report [Fable C3].
+    const PLANTED: &str = "plantedzebrafish";
 
-    #[derive(Clone, Default)]
+    #[derive(Clone, Debug, Default)]
     struct Registry(Arc<Mutex<HashMap<AccountAddr, SignedAccountLog>>>);
 
     impl AccountProvider for Registry {
@@ -1053,13 +1414,20 @@ mod tests {
         (log.chat_signers(), log.revoked_chat_signers())
     }
 
+    fn launch<P>(chat_db: &rusqlite::Connection, provider: P) -> Result<Start<P>, InitError>
+    where
+        P: AccountProvider + AccountPublisher + Clone,
+    {
+        start_installation(account_key(chat_db)?, provider)
+    }
+
     #[test]
     fn a_restart_keeps_the_account_and_replaces_its_installation() {
         let dir = tempfile::tempdir().unwrap();
         let chat_db = persistence::open(&dir.path().join("chat.db"), KEY).unwrap();
         let registry = Registry::default();
 
-        let mut first = start_installation(&chat_db, registry.clone()).unwrap();
+        let mut first = launch(&chat_db, registry.clone()).unwrap();
         let addr = first.account.addr();
         first
             .account
@@ -1070,7 +1438,7 @@ mod tests {
         let (endorsed, revoked) = chat_signers(&registry, &addr);
         assert_eq!((endorsed.len(), revoked.len()), (1, 0));
 
-        let second = start_installation(&chat_db, registry.clone()).unwrap();
+        let second = launch(&chat_db, registry.clone()).unwrap();
 
         assert_eq!(second.account.addr(), addr);
         assert_eq!(second.installation.account(), &addr);
@@ -1080,7 +1448,7 @@ mod tests {
         assert_eq!(now_endorsed.len(), 1);
         assert_ne!(now_endorsed, endorsed);
 
-        start_installation(&chat_db, registry.clone()).unwrap();
+        launch(&chat_db, registry.clone()).unwrap();
         let (last_endorsed, last_revoked) = chat_signers(&registry, &addr);
         assert_eq!(last_revoked, [endorsed, now_endorsed].concat());
         assert_eq!(last_endorsed.len(), 1);
@@ -1092,104 +1460,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let chat_db = persistence::open(&dir.path().join("chat.db"), KEY).unwrap();
 
-        assert!(start_installation(&chat_db, Unreachable).is_err());
+        assert!(launch(&chat_db, Unreachable).is_err());
         let seed = persistence::account_seed(&chat_db).unwrap().expect("kept");
 
-        let start = start_installation(&chat_db, Registry::default()).unwrap();
+        let start = launch(&chat_db, Registry::default()).unwrap();
         let kept = AccountAddr::from(&Ed25519SigningKey::from_seed(&seed).verifying_key());
         assert_eq!(start.account.addr(), kept);
-    }
-
-    fn direct_chat(chat_id: &str) -> ChatSession {
-        ChatSession {
-            chat_id: chat_id.into(),
-            nickname: None,
-            kind: ConversationKind::Direct,
-            name: None,
-            description: None,
-            protocol: None,
-            peer: None,
-            messages: Vec::new(),
-            older_messages: 0,
-            history_only: false,
-        }
-    }
-
-    #[test]
-    fn recorded_messages_read_back_after_a_restart() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("chat.db");
-        let mut d = Display {
-            chat_db: Some(persistence::open(&path, KEY).unwrap()),
-            ..Display::default()
-        };
-        d.state
-            .chats
-            .insert("convo-1".into(), direct_chat("convo-1"));
-        record_message(
-            &mut d,
-            chat_message("convo-1", Direction::Sent, 1, b"hi raya"),
-            true,
-        )
-        .unwrap();
-        let received = message_store::Message {
-            sender_account: Some("raya-account".into()),
-            sender_installation: Some("raya-device".into()),
-            ..chat_message("convo-1", Direction::Received, 2, b"hi saro")
-        };
-        record_message(&mut d, received, false).unwrap();
-        drop(d);
-
-        let state = persistence::load_state(&persistence::open(&path, KEY).unwrap()).unwrap();
-
-        let read_back: Vec<_> = state.chats["convo-1"]
-            .messages
-            .iter()
-            .map(|m| {
-                (
-                    m.from_self,
-                    m.content.as_str(),
-                    m.timestamp_ms,
-                    m.sender.as_deref(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            read_back,
-            [
-                (true, "hi raya", 1, None),
-                (false, "hi saro", 2, Some("raya-account")),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_sent_message_is_marked_delivered_once_and_after_a_restart() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("chat.db");
-        let mut d = Display {
-            chat_db: Some(persistence::open(&path, KEY).unwrap()),
-            ..Display::default()
-        };
-        d.state
-            .chats
-            .insert("convo-1".into(), direct_chat("convo-1"));
-        let sent = message_store::Message {
-            message_id: Some("msg-1".into()),
-            ..chat_message("convo-1", Direction::Sent, 1, b"hi raya")
-        };
-        record_message(&mut d, sent, true).unwrap();
-
-        assert!(!mark_delivered(&mut d, "convo-1", "a-commit"));
-        assert!(mark_delivered(&mut d, "convo-1", "msg-1"));
-        assert!(!mark_delivered(&mut d, "convo-1", "msg-1"));
-        assert!(d.state.chats["convo-1"].messages[0].delivered);
-        drop(d);
-
-        let state = persistence::load_state(&persistence::open(&path, KEY).unwrap()).unwrap();
-        let message = &state.chats["convo-1"].messages[0];
-        assert_eq!(message.message_id.as_deref(), Some("msg-1"));
-        assert!(message.delivered);
     }
 
     #[test]
@@ -1208,16 +1484,343 @@ mod tests {
         );
     }
 
+    /// The display a test runs on: a `chat.db` of its own, and nothing else.
+    /// Holds the global test lock, and resets the display when dropped.
+    struct TestDisplay {
+        _dir: tempfile::TempDir,
+        _guard: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Drop for TestDisplay {
+        fn drop(&mut self) {
+            with_display_mut(|d| *d = Display::default());
+        }
+    }
+
+    fn test_display() -> TestDisplay {
+        let guard = global_test_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let chat_db = persistence::open(&dir.path().join("chat.db"), KEY).unwrap();
+        with_display_mut(|d| {
+            *d = Display {
+                instance: u64::MAX,
+                chat_db: Some(chat_db),
+                ..Display::default()
+            }
+        });
+        TestDisplay {
+            _dir: dir,
+            _guard: guard,
+        }
+    }
+
+    fn add_chat(chat_id: &str, kind: ConversationKind) {
+        with_display_mut(|d| {
+            d.state.chats.insert(chat_id.into(), session(chat_id, kind));
+            persist_chat(d, chat_id).unwrap();
+        });
+    }
+
+    fn received(convo_id: &str, content: &[u8]) -> u64 {
+        record_message_received(convo_id, content, "raya-account", "raya-device");
+        with_display(|d| {
+            persistence::messages(d.chat_db.as_ref().unwrap(), convo_id, None, 1).unwrap()[0].seq
+                as u64
+        })
+    }
+
+    #[test]
+    fn recorded_messages_read_back_in_pages_after_a_restart() {
+        let _display = test_display();
+        add_chat("convo-1", ConversationKind::Direct);
+        let sent = record_sent("convo-1", b"hi raya", "msg-1").unwrap();
+        let got = received("convo-1", b"hi saro");
+
+        let (page, older) = get_messages("convo-1", None, None).unwrap();
+
+        let read_back: Vec<_> = page
+            .iter()
+            .map(|m| {
+                (
+                    m.seq,
+                    m.from_self,
+                    m.content.as_str(),
+                    m.sender.as_ref().map(|s| s.as_str()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            read_back,
+            [
+                (sent, true, "hi raya", None),
+                (got, false, "hi saro", Some("raya-account")),
+            ]
+        );
+        assert!(!older);
+    }
+
+    #[test]
+    fn a_sent_message_is_marked_delivered_once_by_its_seq() {
+        let _display = test_display();
+        add_chat("convo-1", ConversationKind::Direct);
+        let seq = record_sent("convo-1", b"hi raya", "msg-1").unwrap();
+
+        let delivered_seq =
+            |id| with_display(|d| persistence::mark_delivered(d.chat_db.as_ref().unwrap(), "convo-1", id))
+                .unwrap();
+        assert_eq!(delivered_seq("a-commit"), None);
+        assert_eq!(delivered_seq("msg-1"), Some(seq));
+        assert_eq!(delivered_seq("msg-1"), None);
+        assert!(get_message("convo-1", seq).unwrap().delivered);
+    }
+
+    #[test]
+    fn get_message_answers_an_events_seq_and_not_another_conversations() {
+        let _display = test_display();
+        add_chat("convo-a", ConversationKind::Direct);
+        add_chat("convo-b", ConversationKind::Direct);
+        logos_module_events();
+        let a = received("convo-a", b"for a");
+        let b = received("convo-b", b"for b");
+
+        let named: Vec<u64> = logos_module_events()
+            .iter()
+            .filter(|(name, _)| name == "chat.message_received_event")
+            .map(|(_, ev)| ev.get("seq").and_then(Value::as_u64).unwrap())
+            .collect();
+        assert_eq!(named, [a, b]);
+        assert_eq!(get_message("convo-a", a).unwrap().content.as_str(), "for a");
+        assert!(matches!(get_message("convo-b", a), Err(CoreError::NotFound)));
+        assert!(matches!(get_message("convo-a", b), Err(CoreError::NotFound)));
+        assert!(matches!(get_message("convo-a", u64::MAX), Err(CoreError::NotFound)));
+        assert!(matches!(get_message("convo-x", a), Err(CoreError::NotFound)));
+    }
+
+    #[test]
+    fn a_seq_is_not_given_again_after_a_delete() {
+        let _display = test_display();
+        add_chat("convo-a", ConversationKind::Direct);
+        let first = received("convo-a", b"one");
+        let second = received("convo-a", b"two");
+        delete_conversation("convo-a").unwrap();
+        assert!(matches!(get_message("convo-a", second), Err(CoreError::NotFound)));
+
+        add_chat("convo-b", ConversationKind::Direct);
+        let third = received("convo-b", b"three");
+
+        assert!(first < second && second < third);
+    }
+
+    #[test]
+    fn full_size_messages_page_under_the_byte_bound() {
+        let _display = test_display();
+        add_chat("convo-1", ConversationKind::Direct);
+        let content = "x".repeat(65_536);
+        with_display_mut(|d| {
+            let chat_db = d.chat_db.as_mut().unwrap();
+            let tx = chat_db.transaction().unwrap();
+            for _ in 0..256 {
+                message_store::MessageStore::new(&tx)
+                    .record(&chat_message("convo-1", Direction::Sent, 1, content.as_bytes()))
+                    .unwrap();
+            }
+            tx.commit().unwrap();
+        });
+
+        let (mut seen, mut before, mut pages) = (Vec::new(), None, 0);
+        loop {
+            let (page, older) = get_messages("convo-1", before, Some(256)).unwrap();
+            pages += 1;
+            let response = t::GetMessagesResponse::MapMessagesOlder(
+                t::GetMessagesResponse_MapMessagesOlder {
+                    messages: page.clone(),
+                    older,
+                },
+            );
+            assert!(encoded_len(&response) <= PAGE_BYTES, "page {pages} passes 8 MiB");
+            assert!(!page.is_empty());
+            assert!(page.iter().all(|m| m.content.as_str() == content));
+            let seqs: Vec<u64> = page.iter().map(|m| m.seq).collect();
+            assert!(seqs.windows(2).all(|w| w[0] < w[1]), "oldest first");
+            before = Some(seqs[0]);
+            seen.splice(0..0, seqs);
+            if !older {
+                break;
+            }
+            assert!(pages < 10);
+        }
+        assert!(pages >= 2, "256 full messages do not fit one page");
+        assert_eq!(seen.len(), 256);
+        assert!(seen.windows(2).all(|w| w[0] < w[1]));
+        assert!(matches!(
+            get_messages("convo-1", None, Some(0)),
+            Err(CoreError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            get_messages("convo-1", None, Some(257)),
+            Err(CoreError::InvalidArgument(_))
+        ));
+    }
+
+    #[test]
+    fn one_message_always_fits_a_page() {
+        let _display = test_display();
+        add_chat("convo-1", ConversationKind::Direct);
+        received("convo-1", b"first");
+        let last = received("convo-1", b"second");
+
+        let (page, older) = messages_within("convo-1", None, None, 0).unwrap();
+
+        assert_eq!(page.iter().map(|m| m.seq).collect::<Vec<_>>(), [last]);
+        assert!(older);
+    }
+
+    #[test]
+    fn conversations_page_by_their_cursor() {
+        let _display = test_display();
+        let ids: Vec<String> = (0..5).map(|i| format!("convo-{i}")).collect();
+        for id in &ids {
+            add_chat(id, ConversationKind::Direct);
+        }
+        received("convo-3", b"hello there");
+
+        let (mut listed, mut after) = (Vec::new(), None);
+        loop {
+            let (page, next) = list_conversations(after, Some(2)).unwrap();
+            assert!(page.len() <= 2);
+            listed.extend(page.iter().map(|c| c.convo_id.as_str().to_owned()));
+            match next {
+                Some(cursor) => after = Some(cursor),
+                None => break,
+            }
+        }
+        assert_eq!(listed, ids);
+
+        let (all, next) = list_conversations(None, None).unwrap();
+        assert_eq!(all.len(), 5);
+        assert_eq!(next, None);
+        let three = all.iter().find(|c| c.convo_id.as_str() == "convo-3").unwrap();
+        assert_eq!(three.total_messages, 1);
+        assert_eq!(three.preview.as_ref().map(|p| p.as_str()), Some("hello there"));
+
+        // A budget only one conversation fits still answers one, with a cursor.
+        let (one, next) = conversations_within(None, Some(256), 0).unwrap();
+        assert_eq!(one.len(), 1);
+        let (two, _) = conversations_within(next, Some(256), 0).unwrap();
+        assert_eq!(two[0].convo_id.as_str(), "convo-1");
+
+        for bad in [0, 257] {
+            assert!(matches!(
+                list_conversations(None, Some(bad)),
+                Err(CoreError::InvalidArgument(_))
+            ));
+        }
+    }
+
+    /// The events published since the last call, decoded.
+    fn logos_module_events() -> Vec<(String, Value)> {
+        crate::logos_module::take_published()
+            .into_iter()
+            .map(|(name, bytes)| {
+                (
+                    name,
+                    decode(&bytes, &DecodeOptions::default()).expect("an event decodes"),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn no_event_carries_text_a_person_wrote() {
+        let _display = test_display();
+        crate::logos_module::take_published();
+        let planted = format!("a note about {PLANTED}");
+
+        record_group_created("group-1", &planted, &planted, None).unwrap();
+        let sent = record_sent("group-1", planted.as_bytes(), "msg-1").unwrap();
+        record_message_received("group-1", planted.as_bytes(), "raya-account", "raya-device");
+        record_message_delivered("group-1", "msg-1");
+        record_conversation_started("group-2", ConversationKind::Group);
+        set_conversation_nickname("group-1", &planted).unwrap();
+        record_members_changed("group-1");
+        delete_conversation("group-2").unwrap();
+        update_delivery_state(DeliveryStateKind::Online, "");
+
+        let raw = crate::logos_module::take_published();
+        let names: Vec<&str> = raw.iter().map(|(name, _)| name.as_str()).collect();
+        for expected in [
+            "chat.conversation_created_event",
+            "chat.message_sent_event",
+            "chat.message_received_event",
+            "chat.message_delivered_event",
+            "chat.conversation_updated_event",
+            "chat.members_changed_event",
+            "chat.conversation_deleted_event",
+            "chat.delivery_state_changed_event",
+        ] {
+            assert!(names.contains(&expected), "{expected} was published");
+        }
+        for (name, bytes) in &raw {
+            assert!(
+                !bytes.windows(PLANTED.len()).any(|w| w == PLANTED.as_bytes()),
+                "{name} carries the planted word"
+            );
+            let event = decode(bytes, &DecodeOptions::default()).expect("an event decodes");
+            for key in event.as_map().expect("an event is a map").iter().map(|(k, _)| k) {
+                let key = key.as_str().expect("a text key");
+                assert!(
+                    !["content", "name", "desc", "description", "nickname", "preview", "message_id"]
+                        .contains(&key),
+                    "{name} has {key}"
+                );
+            }
+            if name == "chat.message_sent_event" || name == "chat.message_delivered_event" {
+                assert_eq!(event.get("seq").and_then(Value::as_u64), Some(sent));
+            }
+        }
+        // The marked responses still carry it, for the person.
+        let (page, _) = get_messages("group-1", None, None).unwrap();
+        assert!(page.iter().all(|m| m.content.as_str() == planted));
+        let (conversations, _) = list_conversations(None, None).unwrap();
+        assert_eq!(
+            conversations[0].name.as_ref().map(|n| n.as_str()),
+            Some(planted.as_str())
+        );
+    }
+
+    #[test]
+    fn a_debug_report_holds_no_text_a_person_wrote() {
+        let registry = Registry::default();
+        let start = start_installation(Ed25519SigningKey::generate(), registry.clone()).unwrap();
+        let (mut client, _events) = ChatClientBuilder::new(start.installation)
+            .transport(InProcessDelivery::new(MessageBus::default()))
+            .registration(EphemeralRegistry::new())
+            .auth(CachedAuth::new(registry, AUTH_CACHE_TTL))
+            .storage(SqliteStore::in_memory())
+            .build()
+            .unwrap();
+        let planted = format!("a note about {PLANTED}");
+        let convo = client
+            .create_group_conversation(&[], GroupMetadata::new(&planted, &planted))
+            .unwrap();
+        client.send_message(&convo, planted.as_bytes()).unwrap();
+
+        let report = serde_json::Value::Object(debug_report(&client, &convo).unwrap()).to_string();
+
+        assert!(!report.is_empty());
+        assert!(!report.contains(PLANTED), "the report holds the planted word: {report}");
+    }
+
     #[test]
     fn a_history_only_group_invited_back_is_live() {
         const CONVO: &str = "history-only-group";
+        let _display = test_display();
         with_display_mut(|d| {
             d.state.chats.insert(
                 CONVO.into(),
                 ChatSession {
-                    kind: ConversationKind::Group,
                     history_only: true,
-                    ..direct_chat(CONVO)
+                    ..session(CONVO, ConversationKind::Group)
                 },
             )
         });
@@ -1233,11 +1836,13 @@ mod tests {
     #[test]
     fn a_direct_conversation_reports_the_peer_its_first_message_came_from() {
         const CONVO: &str = "incoming-direct";
-        with_display_mut(|d| d.state.chats.insert(CONVO.into(), direct_chat(CONVO)));
+        let _display = test_display();
+        add_chat(CONVO, ConversationKind::Direct);
 
         record_message_received(CONVO, b"hi saro", "raya-account", "raya-device");
 
-        let peer = list_conversations()
+        let (page, _) = list_conversations(None, None).unwrap();
+        let peer = page
             .into_iter()
             .find(|c| c.convo_id.as_str() == CONVO)
             .and_then(|c| c.peer)
@@ -1245,42 +1850,11 @@ mod tests {
         assert_eq!(peer.as_deref(), Some("raya-account"));
     }
 
-    static DELIVERY_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    #[test]
-    fn only_a_delivery_that_never_started_is_retried() {
-        let _guard = DELIVERY_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        with_display_mut(|d| {
-            d.delivery_state = DeliveryState::initialising();
-            let _ = set_delivery_state_locked(d, DeliveryStateKind::Error, "route failed");
-        });
-
-        assert!(claim_delivery_retry());
-        assert_eq!(
-            with_display(|d| d.delivery_state.state),
-            DeliveryStateKind::Initialising
-        );
-        assert!(
-            !claim_delivery_retry(),
-            "a retry in flight is not claimed twice"
-        );
-
-        with_display_mut(|d| {
-            d.delivery_state.started = true;
-            let _ = set_delivery_state_locked(d, DeliveryStateKind::Error, "connection lost");
-        });
-        assert!(
-            !claim_delivery_retry(),
-            "a started node reconnects on its own"
-        );
-    }
-
     #[test]
     fn delivery_running_and_stopped_transitions_update_status() {
-        let _guard = DELIVERY_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        record_delivery_starting(true);
+        let _display = test_display();
+        record_delivery_starting();
         assert_eq!(status().delivery_state, t::DeliveryState::Initialising);
-        assert!(status().delivery_adopted);
 
         record_delivery_running(DeliveryStateKind::Offline);
         assert_eq!(status().delivery_state, t::DeliveryState::Offline);
@@ -1292,5 +1866,102 @@ mod tests {
         record_delivery_node_stopped();
         assert_eq!(status().delivery_state, t::DeliveryState::Stopped);
         assert!(!with_display(|d| d.delivery_state.started));
+    }
+
+    /// A registry that takes connections and never answers: a network that hangs.
+    fn hung_registry() -> (TcpListener, String) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        (listener, url)
+    }
+
+    /// Waits until the stop that outlived its budget has finished, so the next
+    /// test starts on a clean slate.
+    fn wait_stopped() {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while with_display(|d| d.instance) != 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(with_display(|d| d.instance), 0, "the stop finished");
+    }
+
+    #[test]
+    fn start_waits_on_nothing_outside_the_machine() {
+        let _guard = global_test_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let (listener, registry_url) = hung_registry();
+
+        let began = Instant::now();
+        start(Settings {
+            state_dir: dir.path().to_string_lossy().into_owned(),
+            registry_url,
+        })
+        .unwrap();
+        let took = began.elapsed();
+
+        assert!(took < Duration::from_secs(2), "start took {took:?}");
+        let address = get_address();
+        assert!(!address.is_empty());
+        let kept = with_display(|d| persistence::account_seed(d.chat_db.as_ref().unwrap()))
+            .unwrap()
+            .expect("the account is kept before start returns");
+        assert_eq!(
+            AccountAddr::from(&Ed25519SigningKey::from_seed(&kept).verifying_key()).to_string(),
+            address
+        );
+        assert_eq!(list_conversations(None, None).unwrap().0.len(), 0);
+        assert!(matches!(set_display_name("Saro"), Err(CoreError::NotStarted)));
+        assert!(matches!(create_conversation(&address), Err(CoreError::NotStarted)));
+        assert!(matches!(start(Settings {
+            state_dir: dir.path().to_string_lossy().into_owned(),
+            registry_url: DEFAULT_REGISTRY_URL.into(),
+        }), Err(InitError::AlreadyRunning)));
+
+        stop(Duration::from_millis(100));
+        drop(listener);
+        wait_stopped();
+    }
+
+    #[test]
+    fn stop_finishes_within_its_budget_with_delivery_hung() {
+        let _guard = global_test_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let (listener, registry_url) = hung_registry();
+        start(Settings {
+            state_dir: dir.path().to_string_lossy().into_owned(),
+            registry_url,
+        })
+        .unwrap();
+        // A libchat call stuck in its transport, holding the client lock, while
+        // the starter waits on a registry that never answers.
+        let hung = thread::spawn(|| module().hold_for(Duration::from_secs(4)));
+        thread::sleep(Duration::from_millis(50));
+
+        let budget = Duration::from_secs(1);
+        let began = Instant::now();
+        let finished = stop(budget);
+        let took = began.elapsed();
+
+        assert!(!finished, "the hung call cannot have ended");
+        assert!(took < budget + Duration::from_millis(500), "stop took {took:?}");
+        drop(listener);
+        hung.join().unwrap();
+        wait_stopped();
+    }
+
+    #[test]
+    fn a_state_directory_that_cannot_be_made_fails_start() {
+        let _guard = global_test_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a-file");
+        fs::write(&file, b"").unwrap();
+
+        let started = start(Settings {
+            state_dir: file.join("state").to_string_lossy().into_owned(),
+            registry_url: DEFAULT_REGISTRY_URL.into(),
+        });
+
+        assert!(matches!(started, Err(InitError::Internal(_))));
+        assert!(RUNNING.lock().unwrap().is_none());
     }
 }

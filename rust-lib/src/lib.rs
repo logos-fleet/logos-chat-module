@@ -12,9 +12,14 @@
 //! slow client work. `services.publish(...)` is NEVER invoked while any mutex
 //! is held.
 //!
-//! Security. `chat.db`, which `init` opens for the chat list and its messages,
-//! is keyed from the host-assigned state directory: obfuscated, not protected.
-//! Passphrase UX is planned.
+//! Lifecycle [G1035]. `_init` checks the configuration, opens `chat.db` and the
+//! account, and starts the delivery bridge and libchat's starter without
+//! waiting on either; `_destroy` stops them within a deadline.
+//!
+//! Security. `chat.db`, which `_init` opens for the chat list and its messages,
+//! is keyed from the host-assigned state directory: obfuscated, not encrypted.
+//! The file is the owner's only (mode 0600), and that is what protects the
+//! account key it keeps.
 
 #![deny(unsafe_code)]
 

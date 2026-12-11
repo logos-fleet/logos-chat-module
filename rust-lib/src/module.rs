@@ -2,16 +2,17 @@
 //!
 //! State is split across two independent locks so the fast read methods never
 //! wait on slow libchat work:
-//! * [`ModuleHandle`] (the [`module`] singleton) guards the [`Client`] and the
-//!   background worker handles. The outbound calls (create/send) take this lock
+//! * [`ModuleHandle`] (the [`module`] singleton) guards the [`Client`], once
+//!   it has started (`actions::start` builds it after `_init` returns, as the
+//!   contact registry allows). The outbound calls (create/send) take this lock
 //!   for the libchat crypto; they return without blocking on the network
 //!   (publish is async).
-//! * [`with_display`]/[`with_display_mut`] guard the display history
-//!   ([`Display`]): the conversation log and `chat.db` behind it, delivery
-//!   state, and cached address. The read methods
-//!   (`get_messages`/`list_conversations`/`status`/`get_address`) lock only
-//!   this, so they return promptly even while the client lock is held for a
-//!   long send.
+//! * [`with_display`]/[`with_display_mut`] guard the conversations
+//!   ([`Display`]): their rows, `chat.db` behind them (which holds the
+//!   messages), delivery state, and the address. The read methods
+//!   (`get_messages`/`get_message`/`list_conversations`/`status`/`get_address`)
+//!   lock only this, so they return promptly even while the client lock is held
+//!   for a long send, and they answer before libchat has started.
 //!
 //! A mutation locks the client (for the libchat call) then the display (to
 //! record the result) — never the reverse — so the two locks can't deadlock.
@@ -19,19 +20,16 @@
 //! takes only the display lock to record the result, so it never waits on the
 //! client lock either.
 
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use components::{CachedAuth, HttpAuthClient};
-use crossbeam_channel::Sender;
 use logos_account::Account;
 use logos_generic_chat::{ChatClient, ContactRegistry, SqliteStore};
 use rusqlite::Connection;
 
-use crate::delivery::{DeliveryClientHandle, SdkDelivery, SdkPublisher, Subscribes};
-use crate::inbound::BootstrapCmd;
+use crate::delivery::{SdkDelivery, SdkPublisher};
 use crate::names::Names;
 use crate::persistence::AppState;
 
@@ -74,12 +72,8 @@ impl DeliveryStateKind {
 pub(crate) struct DeliveryState {
     pub state: DeliveryStateKind,
     pub detail: String,
-    /// This init is waiting for `delivery_module` to reach `Running`.
-    pub starting: bool,
     /// `delivery_module` is `Running`, so connectivity events drive Online/Offline.
     pub started: bool,
-    /// The shared `delivery_module` node is managed by `logosd` (adopted).
-    pub adopted: bool,
 }
 
 impl DeliveryState {
@@ -87,9 +81,7 @@ impl DeliveryState {
         Self {
             state: DeliveryStateKind::Initialising,
             detail: String::new(),
-            starting: false,
             started: false,
-            adopted: true,
         }
     }
 
@@ -97,33 +89,23 @@ impl DeliveryState {
         Self {
             state: DeliveryStateKind::Stopped,
             detail: String::new(),
-            starting: false,
             started: false,
-            adopted: false,
         }
     }
 }
 
 // ── ModuleState (client lock) ────────────────────────────────────────────────
 
+/// libchat's client, once it has started.
 pub(crate) struct ModuleState {
+    /// The start (`actions::start`) this client belongs to, so a stop that
+    /// outlived its deadline never takes a later start's client.
+    pub instance: u64,
     pub client: Client,
     /// The account kept in `chat.db`, which `set_display_name` publishes under.
     pub account: Account<HttpAuthClient>,
-    /// Shared handle to the active `delivery_module` client + in-flight calls.
-    pub delivery_handle: DeliveryClientHandle,
-    /// Control channel for triggering delivery bootstrap / retry / stop.
-    pub bootstrap_tx: Sender<BootstrapCmd>,
-    /// Signal flag for the inbound bridge worker.
-    pub inbound_stop: Arc<AtomicBool>,
-    /// Inbound bridge worker handle.
-    pub inbound_thread: Option<JoinHandle<()>>,
     /// Event consumer worker handle.
     pub event_thread: Option<JoinHandle<()>>,
-    /// The subscriptions `delivery_module` has not answered yet.
-    pub subscribes: Subscribes,
-    /// Display-name worker handle.
-    pub names_thread: Option<JoinHandle<()>>,
 }
 
 /// Unreachable under `panic = "abort"`.
@@ -149,34 +131,34 @@ impl ModuleHandle {
         Ok(guard.as_mut().map(f))
     }
 
-    /// Install a fresh state via `f`. No-op if one is already installed.
-    pub(crate) fn install_with<E>(
-        &self,
-        f: impl FnOnce() -> Result<ModuleState, E>,
-    ) -> Result<Result<InstallOutcome, E>, LockPoisoned> {
-        let mut guard = self.inner.lock().map_err(|_| LockPoisoned)?;
+    /// Installs a started client. Refused, handing it back, when one is
+    /// installed already.
+    pub(crate) fn install(&self, state: ModuleState) -> Result<(), ModuleState> {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_some() {
-            return Ok(Ok(InstallOutcome::AlreadyInstalled));
+            return Err(state);
         }
-        match f() {
-            Ok(state) => {
-                *guard = Some(state);
-                Ok(Ok(InstallOutcome::Installed))
-            }
-            Err(e) => Ok(Err(e)),
+        *guard = Some(state);
+        Ok(())
+    }
+
+    /// Takes the client `instance` installed, leaving any other start's.
+    pub(crate) fn take(&self, instance: u64) -> Option<ModuleState> {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.as_ref().is_some_and(|s| s.instance == instance) {
+            guard.take()
+        } else {
+            None
         }
     }
 
-    pub(crate) fn take(&self) -> Result<Option<ModuleState>, LockPoisoned> {
-        let mut guard = self.inner.lock().map_err(|_| LockPoisoned)?;
-        Ok(guard.take())
+    /// Holds the client lock for `held`, as a libchat call stuck in its
+    /// transport would.
+    #[cfg(test)]
+    pub(crate) fn hold_for(&self, held: std::time::Duration) {
+        let _guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        std::thread::sleep(held);
     }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum InstallOutcome {
-    Installed,
-    AlreadyInstalled,
 }
 
 static MODULE: OnceLock<ModuleHandle> = OnceLock::new();
@@ -188,6 +170,8 @@ pub(crate) fn module() -> &'static ModuleHandle {
 // ── Display (display lock) ──────────────────────────────────────────────────
 
 pub(crate) struct Display {
+    /// The start (`actions::start`) this display belongs to; 0 when stopped.
+    pub instance: u64,
     pub state: AppState,
     pub chat_db: Option<Connection>,
     pub delivery_state: DeliveryState,
@@ -199,6 +183,7 @@ pub(crate) struct Display {
 impl Default for Display {
     fn default() -> Self {
         Self {
+            instance: 0,
             state: AppState::default(),
             chat_db: None,
             delivery_state: DeliveryState::stopped(),
@@ -223,6 +208,14 @@ pub(crate) fn with_display<R>(f: impl FnOnce(&Display) -> R) -> R {
 pub(crate) fn with_display_mut<R>(f: impl FnOnce(&mut Display) -> R) -> R {
     let mut guard = display().lock().unwrap_or_else(|e| e.into_inner());
     f(&mut guard)
+}
+
+/// Serialises the tests that touch this module's process-wide state (the
+/// display, the client, the running start, the published events).
+#[cfg(test)]
+pub(crate) fn global_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────

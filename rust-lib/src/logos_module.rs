@@ -5,7 +5,7 @@
 //! `chat.configuration`, opens consumer routes to `delivery_module`, and
 //! publishes typed contract events without holding any mutex.
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -18,17 +18,21 @@ use logos_sdk::runtime_control::logos::runtime_control::{
     RouteState,
 };
 use logos_sdk::typed::BoundedText;
+use logos_sdk::wipe::Sensitive;
 
-use crate::actions::{self, CoreError, InitError};
+use crate::actions::{self, CoreError, Settings};
 use crate::generated::chat_module_provider::Provider;
 use crate::generated::chat_module_types::chat as t;
 use crate::generated::chat_module_types::configuration::chat::Configuration;
 use crate::generated::delivery_module_client::Client as DeliveryClient;
 use crate::logging;
-use crate::module::{module, DeliveryStateKind, InstallOutcome};
+use crate::module::DeliveryStateKind;
 use crate::panic_hook;
 
-/// `delivery_module` v1 primary contract root (32 bytes, Blake3-256).
+/// `delivery_module` v1 primary contract root (32 bytes, Blake3-256). Typed by
+/// hand; the flake's `chat-module-generated` check compares it with the root of
+/// `delivery_module.lcnbd` regenerated from the pinned contract, and fails on a
+/// difference [G1035 (b)].
 pub(crate) const DELIVERY_CONTRACT_ROOT: [u8; 32] = [
     0x6d, 0x61, 0x59, 0x8a, 0x06, 0x75, 0x1a, 0x79, 0x88, 0x89, 0xb8, 0x86, 0xa8, 0x1f, 0x63,
     0x38, 0x17, 0x20, 0xe5, 0xee, 0x57, 0xa2, 0xb9, 0xa9, 0xa9, 0x97, 0x21, 0x2e, 0x3b, 0x49,
@@ -45,11 +49,9 @@ pub(crate) struct RuntimeContext {
     instance_id: u64,
     pub(crate) services: Services,
     pub(crate) state_dir: Option<String>,
-    pub(crate) contact_registry_url: Option<String>,
 }
 
 static NEXT_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
-static LIVE_INSTANCES: AtomicUsize = AtomicUsize::new(0);
 static RUNTIME_CTX: Mutex<Option<RuntimeContext>> = Mutex::new(None);
 static NEXT_ROUTE_KEY: AtomicU64 = AtomicU64::new(1);
 
@@ -68,10 +70,6 @@ pub(crate) fn state_dir() -> Option<String> {
 
 pub(crate) fn current_services() -> Option<Services> {
     current_context().map(|ctx| ctx.services)
-}
-
-pub(crate) fn config_contact_registry_url() -> Option<String> {
-    current_context().and_then(|ctx| ctx.contact_registry_url)
 }
 
 /// Generate a per-process unique `request_key` for `establish_route` so closed
@@ -190,29 +188,79 @@ pub(crate) fn failure_of(code: t::FailureCode, detail: &str) -> t::Failure {
 
 pub(crate) fn core_error_to_failure(err: &CoreError) -> t::Failure {
     let code = match err {
-        CoreError::NotInit => t::FailureCode::NotInitialised,
+        // [IMPL; G1035; Fable C5] Before libchat has started, what needs it
+        // answers account-error: the contact registry has not endorsed this
+        // launch yet.
+        CoreError::NotStarted => t::FailureCode::AccountError,
         CoreError::NotFound => t::FailureCode::NotFound,
         CoreError::HistoryOnly => t::FailureCode::HistoryOnly,
-        CoreError::DisplayName(_) => t::FailureCode::InvalidArgument,
+        CoreError::DisplayName(_) | CoreError::InvalidArgument(_) => {
+            t::FailureCode::InvalidArgument
+        }
         CoreError::Account(_) => t::FailureCode::AccountError,
-        CoreError::Client(_) | CoreError::Store(_) | CoreError::Internal(_) => {
+        CoreError::Client(_) | CoreError::Store(_) | CoreError::Internal(_) | CoreError::Closed => {
             t::FailureCode::Internal
         }
     };
     failure_of(code, &err.to_string())
 }
 
-pub(crate) fn init_error_to_failure(err: &InitError) -> t::Failure {
-    let code = match err {
-        InitError::Delivery(_) => t::FailureCode::DeliveryError,
-        InitError::NoPersistencePath | InitError::Internal(_) => t::FailureCode::Internal,
+/// The configuration `_init` runs on, checked.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Checked {
+    pub(crate) registry_url: String,
+    /// Empty for the default.
+    pub(crate) log_level: String,
+}
+
+/// [IMPL; G1035] Checks `chat.configuration`; a value that does not check
+/// fails `_init`.
+pub(crate) fn check_configuration(config: &Configuration) -> Result<Checked, String> {
+    let log_level = match config.log_level.as_ref().map(|l| l.as_str()) {
+        None => String::new(),
+        Some(level @ ("error" | "warn" | "info" | "debug" | "trace")) => level.to_owned(),
+        Some(other) => {
+            return Err(format!(
+                "log_level {other:?} is not one of error, warn, info, debug, trace"
+            ))
+        }
     };
-    failure_of(code, &err.to_string())
+    let registry_url = match config.contact_registry_url.as_ref().map(|u| u.as_str()) {
+        None => actions::DEFAULT_REGISTRY_URL.to_owned(),
+        Some(url) => {
+            check_http_url(url).map_err(|why| format!("contact_registry_url {url:?} {why}"))?;
+            url.to_owned()
+        }
+    };
+    Ok(Checked {
+        registry_url,
+        log_level,
+    })
+}
+
+fn check_http_url(url: &str) -> Result<(), &'static str> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .ok_or("is not an http or https URL")?;
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("holds a space or a control character");
+    }
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if host.is_empty() || host.starts_with(':') || host.contains('@') {
+        return Err("names no host");
+    }
+    Ok(())
 }
 
 // ── Event publishers (NEVER called while holding any Mutex) ──────────────────
 
 fn publish_event<E: logos_sdk::provider::Event>(event: &E, name: &str) {
+    #[cfg(test)]
+    published()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((name.to_owned(), logos_sdk::typed::to_cbor(event)));
     let Some(services) = current_services() else {
         return;
     };
@@ -221,53 +269,61 @@ fn publish_event<E: logos_sdk::provider::Event>(event: &E, name: &str) {
     }
 }
 
-pub(crate) fn emit_message_received(convo_id: &str, content: &str, timestamp_ms: u64, sender: &str) {
+/// The events published, encoded, for the tests to read.
+#[cfg(test)]
+fn published() -> &'static Mutex<Vec<(String, Vec<u8>)>> {
+    static PUBLISHED: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
+    &PUBLISHED
+}
+
+/// The events published since the last call, each with its name.
+#[cfg(test)]
+pub(crate) fn take_published() -> Vec<(String, Vec<u8>)> {
+    std::mem::take(&mut *published().lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+// A message's events name it by its seq in chat.db, never by its text or the
+// protocol's message_id, which is derived from the text [G986; G1035].
+
+pub(crate) fn emit_message_received(convo_id: &str, seq: u64, timestamp_ms: u64, sender: &str) {
     let Some(convo_id) = bounded_text_truncate::<1, 256>(convo_id) else {
         return;
     };
     let ev = t::MessageReceivedEvent {
         convo_id,
-        content: bounded_text_or_empty::<65536>(content),
+        seq,
         timestamp_ms,
         sender: bounded_text_or_empty::<256>(sender),
     };
     publish_event(&ev, "chat.message_received_event");
 }
 
-pub(crate) fn emit_message_sent(convo_id: &str, content: &str, timestamp_ms: u64, message_id: &str) {
+pub(crate) fn emit_message_sent(convo_id: &str, seq: u64, timestamp_ms: u64) {
     let Some(convo_id) = bounded_text_truncate::<1, 256>(convo_id) else {
         return;
     };
     let ev = t::MessageSentEvent {
         convo_id,
-        content: bounded_text_or_empty::<65536>(content),
+        seq,
         timestamp_ms,
-        message_id: bounded_text_or_empty::<256>(message_id),
     };
     publish_event(&ev, "chat.message_sent_event");
 }
 
-pub(crate) fn emit_message_delivered(convo_id: &str, message_id: &str) {
-    let (Some(convo_id), Some(message_id)) = (
-        bounded_text_truncate::<1, 256>(convo_id),
-        bounded_text_truncate::<1, 256>(message_id),
-    ) else {
+pub(crate) fn emit_message_delivered(convo_id: &str, seq: u64) {
+    let Some(convo_id) = bounded_text_truncate::<1, 256>(convo_id) else {
         return;
     };
-    let ev = t::MessageDeliveredEvent {
-        convo_id,
-        message_id,
-    };
+    let ev = t::MessageDeliveredEvent { convo_id, seq };
     publish_event(&ev, "chat.message_delivered_event");
 }
 
+/// A group's name and description leave in `list_conversations` only [G986].
 pub(crate) fn emit_conversation_created(
     convo_id: &str,
     is_outgoing: bool,
     peer_label: &str,
     kind: &str,
-    name: &str,
-    desc: &str,
 ) {
     let (Some(convo_id), Some(kind)) = (
         bounded_text_truncate::<1, 256>(convo_id),
@@ -280,8 +336,6 @@ pub(crate) fn emit_conversation_created(
         is_outgoing,
         peer_label: bounded_text_or_empty::<256>(peer_label),
         kind,
-        name: bounded_text_or_empty::<256>(name),
-        desc: bounded_text_or_empty::<1024>(desc),
     };
     publish_event(&ev, "chat.conversation_created_event");
 }
@@ -310,15 +364,10 @@ pub(crate) fn emit_conversation_deleted(convo_id: &str) {
     publish_event(&ev, "chat.conversation_deleted_event");
 }
 
-pub(crate) fn emit_delivery_state_changed(
-    state: DeliveryStateKind,
-    detail: &str,
-    delivery_adopted: bool,
-) {
+pub(crate) fn emit_delivery_state_changed(state: DeliveryStateKind, detail: &str) {
     let ev = t::DeliveryStateChangedEvent {
         delivery_state: map_delivery_state(state),
         detail: bounded_text_or_empty::<1024>(detail),
-        delivery_adopted,
     };
     publish_event(&ev, "chat.delivery_state_changed_event");
 }
@@ -336,145 +385,70 @@ pub(crate) fn emit_display_name_changed(address: &str, display_name: &str) {
 
 // ── Shared-mode Provider adapter ─────────────────────────────────────────────
 
-const ERR_LOCK_POISONED: &str = "internal error: module lock poisoned";
-
 /// Native `logos-sdk` shared-mode provider for `chat_module`.
 pub(crate) struct ChatAdapter {
     instance_id: u64,
-    default_preset: Option<String>,
-    default_log_level: Option<String>,
 }
 
-impl ChatAdapter {
-    fn run_init(
-        &self,
-        delivery_preset: Option<&str>,
-        log_level: Option<&str>,
-    ) -> Result<(), t::Failure> {
-        panic_hook::install_once();
-
-        let effective_log_level = log_level
-            .filter(|s| !s.is_empty())
-            .or(self.default_log_level.as_deref())
-            .unwrap_or_default();
-        logging::install_once(effective_log_level);
-
-        let preset = delivery_preset
-            .filter(|s| !s.is_empty())
-            .or(self.default_preset.as_deref())
-            .unwrap_or("logos.test");
-
-        match module().install_with(actions::initialize) {
-            Err(_) => Err(failure_of(t::FailureCode::Internal, ERR_LOCK_POISONED)),
-            Ok(Ok(InstallOutcome::Installed)) => {
-                tracing::info!("init: state installed, bootstrapping delivery ({preset})");
-                actions::start_delivery_bootstrap(preset);
-                Ok(())
-            }
-            Ok(Ok(InstallOutcome::AlreadyInstalled)) => {
-                if actions::claim_delivery_retry() {
-                    tracing::info!("init: delivery never started, bootstrapping it again");
-                    actions::start_delivery_bootstrap(preset);
-                } else {
-                    tracing::warn!(
-                        "init: already initialised; any new arguments are ignored, \
-                         call shutdown() first to reconfigure"
-                    );
-                }
-                Ok(())
-            }
-            Ok(Err(e)) => {
-                tracing::error!("init: {e}");
-                Err(init_error_to_failure(&e))
-            }
-        }
+fn clear_context(instance_id: u64) {
+    let mut guard = RUNTIME_CTX.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.as_ref().is_some_and(|ctx| ctx.instance_id == instance_id) {
+        *guard = None;
     }
 }
 
 impl Provider for ChatAdapter {
-    fn module_init(init: ModuleInit, config: Configuration) -> Result<Self, Failure> {
+    /// [G1035] Starts chat: checks the configuration, opens `chat.db` and the
+    /// account, and starts the delivery bridge and libchat's starter without
+    /// waiting on either [Fable C5].
+    fn init(init: ModuleInit, config: Configuration) -> Result<Self, Failure> {
+        let checked = check_configuration(&config).map_err(|why| {
+            Failure::new(ErrorCode::InvalidParams, format!("chat.configuration: {why}"))
+        })?;
+        let state_dir = init
+            .state_dir
+            .clone()
+            .filter(|dir| !dir.is_empty())
+            .ok_or_else(|| {
+                Failure::module(
+                    "the host assigned no state directory; start the host with a session or \
+                     state dir",
+                )
+            })?;
         let instance_id = NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed);
-        let delivery_preset = config.delivery_preset.map(|s| s.into_string());
-        let contact_registry_url = config.contact_registry_url.map(|s| s.into_string());
-        let log_level = config.log_level.map(|s| s.into_string());
-        let auto_init = config.auto_init.unwrap_or(false);
-
-        let ctx = RuntimeContext {
-            instance_id,
-            services: init.services,
-            state_dir: init.state_dir,
-            contact_registry_url,
-        };
-
-        LIVE_INSTANCES.fetch_add(1, Ordering::SeqCst);
-        *RUNTIME_CTX.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx);
-
-        let adapter = ChatAdapter {
-            instance_id,
-            default_preset: delivery_preset,
-            default_log_level: log_level,
-        };
-
-        if auto_init {
-            if let Err(f) = adapter.run_init(None, None) {
-                tracing::error!(
-                    "auto_init failed ({:?}): {}",
-                    f.code,
-                    f.detail.as_ref().map(|d| d.as_str()).unwrap_or("")
-                );
+        {
+            let mut ctx = RUNTIME_CTX.lock().unwrap_or_else(|e| e.into_inner());
+            if ctx.is_some() {
+                return Err(Failure::module("chat_module already runs in this process"));
             }
+            *ctx = Some(RuntimeContext {
+                instance_id,
+                services: init.services,
+                state_dir: Some(state_dir.clone()),
+            });
         }
 
-        Ok(adapter)
+        panic_hook::install_once();
+        logging::install_once(&checked.log_level);
+
+        match actions::start(Settings {
+            state_dir,
+            registry_url: checked.registry_url,
+        }) {
+            Ok(()) => Ok(ChatAdapter { instance_id }),
+            Err(e) => {
+                tracing::error!("_init: {e}");
+                clear_context(instance_id);
+                Err(Failure::module(e.to_string()))
+            }
+        }
     }
 
+    /// [G1035] What `chat.shutdown` did, within [`actions::STOP_BUDGET`] even
+    /// when `delivery_module` or the registry hangs.
     fn destroy(self) {
-        let remaining = LIVE_INSTANCES.fetch_sub(1, Ordering::SeqCst).saturating_sub(1);
-        let is_owner = {
-            let mut guard = RUNTIME_CTX.lock().unwrap_or_else(|e| e.into_inner());
-            let matches = guard
-                .as_ref()
-                .is_some_and(|ctx| ctx.instance_id == self.instance_id);
-            if matches || remaining == 0 {
-                *guard = None;
-                true
-            } else {
-                false
-            }
-        };
-        if is_owner {
-            if let Ok(Some(ms)) = module().take() {
-                actions::shutdown(ms);
-            }
-        }
-    }
-
-    fn init(&self, request: t::InitRequest) -> Result<t::InitResponse, Failure> {
-        let preset = request.delivery_preset.as_ref().map(|s| s.as_str());
-        let log_level = request.log_level.as_ref().map(|s| s.as_str());
-        match self.run_init(preset, log_level) {
-            Ok(()) => Ok(t::InitResponse::Map(t::InitResponse_Map {})),
-            Err(failure) => Ok(t::InitResponse::MapFailure(t::InitResponse_MapFailure {
-                failure,
-            })),
-        }
-    }
-
-    fn shutdown(&self, _request: t::ShutdownRequest) -> Result<t::ShutdownResponse, Failure> {
-        let taken = match module().take() {
-            Ok(ms) => ms,
-            Err(_) => {
-                return Ok(t::ShutdownResponse::MapFailure(
-                    t::ShutdownResponse_MapFailure {
-                        failure: failure_of(t::FailureCode::Internal, ERR_LOCK_POISONED),
-                    },
-                ));
-            }
-        };
-        if let Some(ms) = taken {
-            actions::shutdown(ms);
-        }
-        Ok(t::ShutdownResponse::Map(t::ShutdownResponse_Map {}))
+        actions::stop(actions::STOP_BUDGET);
+        clear_context(self.instance_id);
     }
 
     fn get_log_path(&self, _request: t::GetLogPathRequest) -> Result<t::GetLogPathResponse, Failure> {
@@ -544,9 +518,10 @@ impl Provider for ChatAdapter {
 
     fn create_group_conversation(
         &self,
-        request: t::CreateGroupConversationRequest,
+        request: Sensitive<t::CreateGroupConversationRequest>,
     ) -> Result<t::CreateGroupConversationResponse, Failure> {
-        match actions::create_group_conversation(request.name.as_str(), request.desc.as_str()) {
+        let group = request.expose();
+        match actions::create_group_conversation(group.name.as_str(), group.desc.as_str()) {
             Ok(convo_id) => match bounded_text_truncate::<1, 256>(&convo_id) {
                 Some(convo_id) => Ok(t::CreateGroupConversationResponse::MapConvoId(
                     t::CreateGroupConversationResponse_MapConvoId { convo_id },
@@ -584,20 +559,53 @@ impl Provider for ChatAdapter {
 
     fn list_conversations(
         &self,
-        _request: t::ListConversationsRequest,
-    ) -> Result<t::ListConversationsResponse, Failure> {
-        Ok(t::ListConversationsResponse {
-            conversations: actions::list_conversations(),
-        })
+        request: t::ListConversationsRequest,
+    ) -> Result<Sensitive<t::ListConversationsResponse>, Failure> {
+        let response = match actions::list_conversations(request.after, request.limit) {
+            Ok((conversations, next)) => t::ListConversationsResponse::MapConversations(
+                t::ListConversationsResponse_MapConversations {
+                    conversations,
+                    next,
+                },
+            ),
+            Err(e) => t::ListConversationsResponse::MapFailure(
+                t::ListConversationsResponse_MapFailure {
+                    failure: core_error_to_failure(&e),
+                },
+            ),
+        };
+        Ok(Sensitive::new(response))
     }
 
     fn get_messages(
         &self,
         request: t::GetMessagesRequest,
-    ) -> Result<t::GetMessagesResponse, Failure> {
-        Ok(t::GetMessagesResponse {
-            messages: actions::get_messages(request.convo_id.as_str()),
-        })
+    ) -> Result<Sensitive<t::GetMessagesResponse>, Failure> {
+        let response =
+            match actions::get_messages(request.convo_id.as_str(), request.before, request.limit) {
+                Ok((messages, older)) => t::GetMessagesResponse::MapMessagesOlder(
+                    t::GetMessagesResponse_MapMessagesOlder { messages, older },
+                ),
+                Err(e) => t::GetMessagesResponse::MapFailure(t::GetMessagesResponse_MapFailure {
+                    failure: core_error_to_failure(&e),
+                }),
+            };
+        Ok(Sensitive::new(response))
+    }
+
+    fn get_message(
+        &self,
+        request: t::GetMessageRequest,
+    ) -> Result<Sensitive<t::GetMessageResponse>, Failure> {
+        let response = match actions::get_message(request.convo_id.as_str(), request.seq) {
+            Ok(message) => {
+                t::GetMessageResponse::MapMessage(t::GetMessageResponse_MapMessage { message })
+            }
+            Err(e) => t::GetMessageResponse::MapFailure(t::GetMessageResponse_MapFailure {
+                failure: core_error_to_failure(&e),
+            }),
+        };
+        Ok(Sensitive::new(response))
     }
 
     fn list_group_members(
@@ -632,10 +640,13 @@ impl Provider for ChatAdapter {
 
     fn send_message(
         &self,
-        request: t::SendMessageRequest,
+        request: Sensitive<t::SendMessageRequest>,
     ) -> Result<t::SendMessageResponse, Failure> {
-        match actions::send_message(request.convo_id.as_str(), request.content.as_str()) {
-            Ok(()) => Ok(t::SendMessageResponse::Map(t::SendMessageResponse_Map {})),
+        let message = request.expose();
+        match actions::send_message(message.convo_id.as_str(), message.content.as_str()) {
+            Ok(seq) => Ok(t::SendMessageResponse::MapSeq(
+                t::SendMessageResponse_MapSeq { seq },
+            )),
             Err(e) => Ok(t::SendMessageResponse::MapFailure(
                 t::SendMessageResponse_MapFailure {
                     failure: core_error_to_failure(&e),
@@ -646,11 +657,12 @@ impl Provider for ChatAdapter {
 
     fn set_conversation_nickname(
         &self,
-        request: t::SetConversationNicknameRequest,
+        request: Sensitive<t::SetConversationNicknameRequest>,
     ) -> Result<t::SetConversationNicknameResponse, Failure> {
+        let nickname = request.expose();
         match actions::set_conversation_nickname(
-            request.convo_id.as_str(),
-            request.nickname.as_str(),
+            nickname.convo_id.as_str(),
+            nickname.nickname.as_str(),
         ) {
             Ok(()) => Ok(t::SetConversationNicknameResponse::Map(
                 t::SetConversationNicknameResponse_Map {},
@@ -716,8 +728,12 @@ mod tests {
     #[test]
     fn core_errors_map_to_expected_cddl_failure_codes() {
         assert_eq!(
-            core_error_to_failure(&CoreError::NotInit).code,
-            t::FailureCode::NotInitialised
+            core_error_to_failure(&CoreError::NotStarted).code,
+            t::FailureCode::AccountError
+        );
+        assert_eq!(
+            core_error_to_failure(&CoreError::InvalidArgument("limit".into())).code,
+            t::FailureCode::InvalidArgument
         );
         assert_eq!(
             core_error_to_failure(&CoreError::NotFound).code,
@@ -735,10 +751,46 @@ mod tests {
             core_error_to_failure(&CoreError::Internal("boom".into())).code,
             t::FailureCode::Internal
         );
+    }
+
+    fn configuration(registry: Option<&str>, level: Option<&str>) -> Configuration {
+        Configuration {
+            contact_registry_url: registry.map(|r| BoundedText::new(r).unwrap()),
+            log_level: level.map(|l| BoundedText::new(l).unwrap()),
+        }
+    }
+
+    #[test]
+    fn a_configuration_that_does_not_check_fails_init() {
         assert_eq!(
-            init_error_to_failure(&InitError::Delivery("down".into())).code,
-            t::FailureCode::DeliveryError
+            check_configuration(&configuration(None, None)),
+            Ok(Checked {
+                registry_url: actions::DEFAULT_REGISTRY_URL.into(),
+                log_level: String::new(),
+            })
         );
+        assert_eq!(
+            check_configuration(&configuration(Some("http://127.0.0.1:8080/x"), Some("debug"))),
+            Ok(Checked {
+                registry_url: "http://127.0.0.1:8080/x".into(),
+                log_level: "debug".into(),
+            })
+        );
+        for (registry, level) in [
+            (None, Some("loud")),
+            (None, Some("DEBUG")),
+            (Some("ftp://registry.example"), None),
+            (Some("registry.example"), None),
+            (Some("https://"), None),
+            (Some("https:///path"), None),
+            (Some("https://:443"), None),
+            (Some("https://reg istry.example"), None),
+        ] {
+            assert!(
+                check_configuration(&configuration(registry, level)).is_err(),
+                "{registry:?} {level:?} checks"
+            );
+        }
     }
 
     #[test]

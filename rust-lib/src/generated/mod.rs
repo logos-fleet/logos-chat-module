@@ -3,9 +3,8 @@
 #[path = "chat_module_types.rs"]
 pub(crate) mod chat_module_types;
 
-pub(crate) mod chat_module_provider {
-    include!(concat!(env!("OUT_DIR"), "/chat_module_provider.rs"));
-}
+#[path = "chat_module_provider.rs"]
+pub(crate) mod chat_module_provider;
 
 #[path = "chat_module_module.rs"]
 mod chat_module_module;

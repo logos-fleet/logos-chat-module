@@ -195,6 +195,7 @@ mod tests {
 
     #[test]
     fn the_worker_reads_the_name_an_account_set() {
+        let _guard = crate::module::global_test_lock();
         let mut account = Account::new(TestAccountProvider::default());
         let log = account.update().set_display_name("Saro").publish().unwrap();
         let mut provider = TestAccountProvider::default();
