@@ -1,9 +1,12 @@
 ; chat_module startup configuration schema.
 ; All fields are optional so an empty CBOR map `{}` is always valid.
+;
+; There is no auto_init: _init always starts chat [G1035]. A value that does not
+; check fails _init [IMPL]: a log_level other than error, warn, info, debug or
+; trace, or a contact_registry_url that is not an http or https URL.
 
 chat.configuration = {
   ? delivery_preset: tstr .size (1..128),
   ? contact_registry_url: tstr .size (1..512),
   ? log_level: tstr .size (1..32),
-  ? auto_init: bool,
 }

@@ -15,15 +15,14 @@
     logos_chat_module_CALL_chat_Get_debug_data;
     logos_chat_module_CALL_chat_Get_display_name;
     logos_chat_module_CALL_chat_Get_log_path;
+    logos_chat_module_CALL_chat_Get_message;
     logos_chat_module_CALL_chat_Get_messages;
     logos_chat_module_CALL_chat_Health;
-    logos_chat_module_CALL_chat_Init;
     logos_chat_module_CALL_chat_List_conversations;
     logos_chat_module_CALL_chat_List_group_members;
     logos_chat_module_CALL_chat_Send_message;
     logos_chat_module_CALL_chat_Set_conversation_nickname;
     logos_chat_module_CALL_chat_Set_display_name;
-    logos_chat_module_CALL_chat_Shutdown;
     logos_chat_module_CALL_chat_Status;
   local: *;
 };

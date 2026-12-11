@@ -50,18 +50,18 @@ impl Client {
     }
 
     /// Blocking call to `create_group_conversation` (`chat.create_group_conversation`).
-    pub fn create_group_conversation(&self, request: &t__::chat::CreateGroupConversationRequest) -> ::core::result::Result<t__::chat::CreateGroupConversationResponse, sdk__::failure::Failure> {
-        self.route.call_typed::<t__::chat::CreateGroupConversationRequest, t__::chat::CreateGroupConversationResponse>("create_group_conversation", request, false, false)
+    pub fn create_group_conversation(&self, request: &sdk__::wipe::Sensitive<t__::chat::CreateGroupConversationRequest>) -> ::core::result::Result<t__::chat::CreateGroupConversationResponse, sdk__::failure::Failure> {
+        self.route.call_typed::<t__::chat::CreateGroupConversationRequest, t__::chat::CreateGroupConversationResponse>("create_group_conversation", request.expose(), true, false)
     }
 
     /// Asynchronous future call to `create_group_conversation` (`chat.create_group_conversation`).
-    pub fn create_group_conversation_async(&self, request: &t__::chat::CreateGroupConversationRequest, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<t__::chat::CreateGroupConversationResponse> {
-        self.route.call_async_typed::<t__::chat::CreateGroupConversationRequest, t__::chat::CreateGroupConversationResponse>("create_group_conversation", request, timeout_ms, false, false)
+    pub fn create_group_conversation_async(&self, request: &sdk__::wipe::Sensitive<t__::chat::CreateGroupConversationRequest>, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<t__::chat::CreateGroupConversationResponse> {
+        self.route.call_async_typed::<t__::chat::CreateGroupConversationRequest, t__::chat::CreateGroupConversationResponse>("create_group_conversation", request.expose(), timeout_ms, true, false)
     }
 
     /// Prepares an asynchronous callback call to `create_group_conversation` (`chat.create_group_conversation`).
-    pub fn prepare_create_group_conversation(&self, request: &t__::chat::CreateGroupConversationRequest, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<t__::chat::CreateGroupConversationResponse, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
-        self.route.prepare_typed::<t__::chat::CreateGroupConversationRequest, t__::chat::CreateGroupConversationResponse>("create_group_conversation", request, timeout_ms, false, false, on_done)
+    pub fn prepare_create_group_conversation(&self, request: &sdk__::wipe::Sensitive<t__::chat::CreateGroupConversationRequest>, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<t__::chat::CreateGroupConversationResponse, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
+        self.route.prepare_typed::<t__::chat::CreateGroupConversationRequest, t__::chat::CreateGroupConversationResponse>("create_group_conversation", request.expose(), timeout_ms, true, false, on_done)
     }
 
     /// Blocking call to `delete_conversation` (`chat.delete_conversation`).
@@ -139,19 +139,34 @@ impl Client {
         self.route.prepare_typed::<t__::chat::GetLogPathRequest, t__::chat::GetLogPathResponse>("get_log_path", request, timeout_ms, false, false, on_done)
     }
 
+    /// Blocking call to `get_message` (`chat.get_message`).
+    pub fn get_message(&self, request: &t__::chat::GetMessageRequest) -> ::core::result::Result<sdk__::wipe::Sensitive<t__::chat::GetMessageResponse>, sdk__::failure::Failure> {
+        self.route.call_typed::<t__::chat::GetMessageRequest, t__::chat::GetMessageResponse>("get_message", request, false, true).map(sdk__::wipe::Sensitive::new)
+    }
+
+    /// Asynchronous future call to `get_message` (`chat.get_message`).
+    pub fn get_message_async(&self, request: &t__::chat::GetMessageRequest, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<sdk__::wipe::Sensitive<t__::chat::GetMessageResponse>> {
+        self.route.call_async_sensitive::<t__::chat::GetMessageRequest, t__::chat::GetMessageResponse>("get_message", request, timeout_ms, false)
+    }
+
+    /// Prepares an asynchronous callback call to `get_message` (`chat.get_message`).
+    pub fn prepare_get_message(&self, request: &t__::chat::GetMessageRequest, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<sdk__::wipe::Sensitive<t__::chat::GetMessageResponse>, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
+        self.route.prepare_typed::<t__::chat::GetMessageRequest, t__::chat::GetMessageResponse>("get_message", request, timeout_ms, false, true, move |r__| on_done(r__.map(sdk__::wipe::Sensitive::new)))
+    }
+
     /// Blocking call to `get_messages` (`chat.get_messages`).
-    pub fn get_messages(&self, request: &t__::chat::GetMessagesRequest) -> ::core::result::Result<t__::chat::GetMessagesResponse, sdk__::failure::Failure> {
-        self.route.call_typed::<t__::chat::GetMessagesRequest, t__::chat::GetMessagesResponse>("get_messages", request, false, false)
+    pub fn get_messages(&self, request: &t__::chat::GetMessagesRequest) -> ::core::result::Result<sdk__::wipe::Sensitive<t__::chat::GetMessagesResponse>, sdk__::failure::Failure> {
+        self.route.call_typed::<t__::chat::GetMessagesRequest, t__::chat::GetMessagesResponse>("get_messages", request, false, true).map(sdk__::wipe::Sensitive::new)
     }
 
     /// Asynchronous future call to `get_messages` (`chat.get_messages`).
-    pub fn get_messages_async(&self, request: &t__::chat::GetMessagesRequest, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<t__::chat::GetMessagesResponse> {
-        self.route.call_async_typed::<t__::chat::GetMessagesRequest, t__::chat::GetMessagesResponse>("get_messages", request, timeout_ms, false, false)
+    pub fn get_messages_async(&self, request: &t__::chat::GetMessagesRequest, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<sdk__::wipe::Sensitive<t__::chat::GetMessagesResponse>> {
+        self.route.call_async_sensitive::<t__::chat::GetMessagesRequest, t__::chat::GetMessagesResponse>("get_messages", request, timeout_ms, false)
     }
 
     /// Prepares an asynchronous callback call to `get_messages` (`chat.get_messages`).
-    pub fn prepare_get_messages(&self, request: &t__::chat::GetMessagesRequest, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<t__::chat::GetMessagesResponse, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
-        self.route.prepare_typed::<t__::chat::GetMessagesRequest, t__::chat::GetMessagesResponse>("get_messages", request, timeout_ms, false, false, on_done)
+    pub fn prepare_get_messages(&self, request: &t__::chat::GetMessagesRequest, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<sdk__::wipe::Sensitive<t__::chat::GetMessagesResponse>, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
+        self.route.prepare_typed::<t__::chat::GetMessagesRequest, t__::chat::GetMessagesResponse>("get_messages", request, timeout_ms, false, true, move |r__| on_done(r__.map(sdk__::wipe::Sensitive::new)))
     }
 
     /// Blocking call to `health` (`chat.health`).
@@ -169,34 +184,19 @@ impl Client {
         self.route.prepare_typed::<t__::chat::HealthRequest, t__::chat::HealthResponse>("health", request, timeout_ms, false, false, on_done)
     }
 
-    /// Blocking call to `init` (`chat.init`).
-    pub fn init(&self, request: &t__::chat::InitRequest) -> ::core::result::Result<t__::chat::InitResponse, sdk__::failure::Failure> {
-        self.route.call_typed::<t__::chat::InitRequest, t__::chat::InitResponse>("init", request, false, false)
-    }
-
-    /// Asynchronous future call to `init` (`chat.init`).
-    pub fn init_async(&self, request: &t__::chat::InitRequest, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<t__::chat::InitResponse> {
-        self.route.call_async_typed::<t__::chat::InitRequest, t__::chat::InitResponse>("init", request, timeout_ms, false, false)
-    }
-
-    /// Prepares an asynchronous callback call to `init` (`chat.init`).
-    pub fn prepare_init(&self, request: &t__::chat::InitRequest, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<t__::chat::InitResponse, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
-        self.route.prepare_typed::<t__::chat::InitRequest, t__::chat::InitResponse>("init", request, timeout_ms, false, false, on_done)
-    }
-
     /// Blocking call to `list_conversations` (`chat.list_conversations`).
-    pub fn list_conversations(&self, request: &t__::chat::ListConversationsRequest) -> ::core::result::Result<t__::chat::ListConversationsResponse, sdk__::failure::Failure> {
-        self.route.call_typed::<t__::chat::ListConversationsRequest, t__::chat::ListConversationsResponse>("list_conversations", request, false, false)
+    pub fn list_conversations(&self, request: &t__::chat::ListConversationsRequest) -> ::core::result::Result<sdk__::wipe::Sensitive<t__::chat::ListConversationsResponse>, sdk__::failure::Failure> {
+        self.route.call_typed::<t__::chat::ListConversationsRequest, t__::chat::ListConversationsResponse>("list_conversations", request, false, true).map(sdk__::wipe::Sensitive::new)
     }
 
     /// Asynchronous future call to `list_conversations` (`chat.list_conversations`).
-    pub fn list_conversations_async(&self, request: &t__::chat::ListConversationsRequest, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<t__::chat::ListConversationsResponse> {
-        self.route.call_async_typed::<t__::chat::ListConversationsRequest, t__::chat::ListConversationsResponse>("list_conversations", request, timeout_ms, false, false)
+    pub fn list_conversations_async(&self, request: &t__::chat::ListConversationsRequest, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<sdk__::wipe::Sensitive<t__::chat::ListConversationsResponse>> {
+        self.route.call_async_sensitive::<t__::chat::ListConversationsRequest, t__::chat::ListConversationsResponse>("list_conversations", request, timeout_ms, false)
     }
 
     /// Prepares an asynchronous callback call to `list_conversations` (`chat.list_conversations`).
-    pub fn prepare_list_conversations(&self, request: &t__::chat::ListConversationsRequest, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<t__::chat::ListConversationsResponse, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
-        self.route.prepare_typed::<t__::chat::ListConversationsRequest, t__::chat::ListConversationsResponse>("list_conversations", request, timeout_ms, false, false, on_done)
+    pub fn prepare_list_conversations(&self, request: &t__::chat::ListConversationsRequest, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<sdk__::wipe::Sensitive<t__::chat::ListConversationsResponse>, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
+        self.route.prepare_typed::<t__::chat::ListConversationsRequest, t__::chat::ListConversationsResponse>("list_conversations", request, timeout_ms, false, true, move |r__| on_done(r__.map(sdk__::wipe::Sensitive::new)))
     }
 
     /// Blocking call to `list_group_members` (`chat.list_group_members`).
@@ -215,33 +215,33 @@ impl Client {
     }
 
     /// Blocking call to `send_message` (`chat.send_message`).
-    pub fn send_message(&self, request: &t__::chat::SendMessageRequest) -> ::core::result::Result<t__::chat::SendMessageResponse, sdk__::failure::Failure> {
-        self.route.call_typed::<t__::chat::SendMessageRequest, t__::chat::SendMessageResponse>("send_message", request, false, false)
+    pub fn send_message(&self, request: &sdk__::wipe::Sensitive<t__::chat::SendMessageRequest>) -> ::core::result::Result<t__::chat::SendMessageResponse, sdk__::failure::Failure> {
+        self.route.call_typed::<t__::chat::SendMessageRequest, t__::chat::SendMessageResponse>("send_message", request.expose(), true, false)
     }
 
     /// Asynchronous future call to `send_message` (`chat.send_message`).
-    pub fn send_message_async(&self, request: &t__::chat::SendMessageRequest, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<t__::chat::SendMessageResponse> {
-        self.route.call_async_typed::<t__::chat::SendMessageRequest, t__::chat::SendMessageResponse>("send_message", request, timeout_ms, false, false)
+    pub fn send_message_async(&self, request: &sdk__::wipe::Sensitive<t__::chat::SendMessageRequest>, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<t__::chat::SendMessageResponse> {
+        self.route.call_async_typed::<t__::chat::SendMessageRequest, t__::chat::SendMessageResponse>("send_message", request.expose(), timeout_ms, true, false)
     }
 
     /// Prepares an asynchronous callback call to `send_message` (`chat.send_message`).
-    pub fn prepare_send_message(&self, request: &t__::chat::SendMessageRequest, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<t__::chat::SendMessageResponse, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
-        self.route.prepare_typed::<t__::chat::SendMessageRequest, t__::chat::SendMessageResponse>("send_message", request, timeout_ms, false, false, on_done)
+    pub fn prepare_send_message(&self, request: &sdk__::wipe::Sensitive<t__::chat::SendMessageRequest>, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<t__::chat::SendMessageResponse, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
+        self.route.prepare_typed::<t__::chat::SendMessageRequest, t__::chat::SendMessageResponse>("send_message", request.expose(), timeout_ms, true, false, on_done)
     }
 
     /// Blocking call to `set_conversation_nickname` (`chat.set_conversation_nickname`).
-    pub fn set_conversation_nickname(&self, request: &t__::chat::SetConversationNicknameRequest) -> ::core::result::Result<t__::chat::SetConversationNicknameResponse, sdk__::failure::Failure> {
-        self.route.call_typed::<t__::chat::SetConversationNicknameRequest, t__::chat::SetConversationNicknameResponse>("set_conversation_nickname", request, false, false)
+    pub fn set_conversation_nickname(&self, request: &sdk__::wipe::Sensitive<t__::chat::SetConversationNicknameRequest>) -> ::core::result::Result<t__::chat::SetConversationNicknameResponse, sdk__::failure::Failure> {
+        self.route.call_typed::<t__::chat::SetConversationNicknameRequest, t__::chat::SetConversationNicknameResponse>("set_conversation_nickname", request.expose(), true, false)
     }
 
     /// Asynchronous future call to `set_conversation_nickname` (`chat.set_conversation_nickname`).
-    pub fn set_conversation_nickname_async(&self, request: &t__::chat::SetConversationNicknameRequest, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<t__::chat::SetConversationNicknameResponse> {
-        self.route.call_async_typed::<t__::chat::SetConversationNicknameRequest, t__::chat::SetConversationNicknameResponse>("set_conversation_nickname", request, timeout_ms, false, false)
+    pub fn set_conversation_nickname_async(&self, request: &sdk__::wipe::Sensitive<t__::chat::SetConversationNicknameRequest>, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<t__::chat::SetConversationNicknameResponse> {
+        self.route.call_async_typed::<t__::chat::SetConversationNicknameRequest, t__::chat::SetConversationNicknameResponse>("set_conversation_nickname", request.expose(), timeout_ms, true, false)
     }
 
     /// Prepares an asynchronous callback call to `set_conversation_nickname` (`chat.set_conversation_nickname`).
-    pub fn prepare_set_conversation_nickname(&self, request: &t__::chat::SetConversationNicknameRequest, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<t__::chat::SetConversationNicknameResponse, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
-        self.route.prepare_typed::<t__::chat::SetConversationNicknameRequest, t__::chat::SetConversationNicknameResponse>("set_conversation_nickname", request, timeout_ms, false, false, on_done)
+    pub fn prepare_set_conversation_nickname(&self, request: &sdk__::wipe::Sensitive<t__::chat::SetConversationNicknameRequest>, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<t__::chat::SetConversationNicknameResponse, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
+        self.route.prepare_typed::<t__::chat::SetConversationNicknameRequest, t__::chat::SetConversationNicknameResponse>("set_conversation_nickname", request.expose(), timeout_ms, true, false, on_done)
     }
 
     /// Blocking call to `set_display_name` (`chat.set_display_name`).
@@ -257,21 +257,6 @@ impl Client {
     /// Prepares an asynchronous callback call to `set_display_name` (`chat.set_display_name`).
     pub fn prepare_set_display_name(&self, request: &t__::chat::SetDisplayNameRequest, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<t__::chat::SetDisplayNameResponse, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
         self.route.prepare_typed::<t__::chat::SetDisplayNameRequest, t__::chat::SetDisplayNameResponse>("set_display_name", request, timeout_ms, false, false, on_done)
-    }
-
-    /// Blocking call to `shutdown` (`chat.shutdown`).
-    pub fn shutdown(&self, request: &t__::chat::ShutdownRequest) -> ::core::result::Result<t__::chat::ShutdownResponse, sdk__::failure::Failure> {
-        self.route.call_typed::<t__::chat::ShutdownRequest, t__::chat::ShutdownResponse>("shutdown", request, false, false)
-    }
-
-    /// Asynchronous future call to `shutdown` (`chat.shutdown`).
-    pub fn shutdown_async(&self, request: &t__::chat::ShutdownRequest, timeout_ms: ::core::option::Option<u64>) -> sdk__::consumer::AsyncCall<t__::chat::ShutdownResponse> {
-        self.route.call_async_typed::<t__::chat::ShutdownRequest, t__::chat::ShutdownResponse>("shutdown", request, timeout_ms, false, false)
-    }
-
-    /// Prepares an asynchronous callback call to `shutdown` (`chat.shutdown`).
-    pub fn prepare_shutdown(&self, request: &t__::chat::ShutdownRequest, timeout_ms: ::core::option::Option<u64>, on_done: impl ::core::ops::FnOnce(::core::result::Result<t__::chat::ShutdownResponse, sdk__::failure::Failure>) + Send + 'static) -> ::core::result::Result<sdk__::consumer::PreparedCall, sdk__::failure::Failure> {
-        self.route.prepare_typed::<t__::chat::ShutdownRequest, t__::chat::ShutdownResponse>("shutdown", request, timeout_ms, false, false, on_done)
     }
 
     /// Blocking call to `status` (`chat.status`).

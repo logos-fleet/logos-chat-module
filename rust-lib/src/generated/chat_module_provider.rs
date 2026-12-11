@@ -18,7 +18,7 @@ pub trait Provider: Send + Sync + 'static {
     /// Handles `create_conversation` (`chat.create_conversation`).
     fn create_conversation(&self, request: t__::chat::CreateConversationRequest) -> ::core::result::Result<t__::chat::CreateConversationResponse, sdk__::failure::Failure>;
     /// Handles `create_group_conversation` (`chat.create_group_conversation`).
-    fn create_group_conversation(&self, request: t__::chat::CreateGroupConversationRequest) -> ::core::result::Result<t__::chat::CreateGroupConversationResponse, sdk__::failure::Failure>;
+    fn create_group_conversation(&self, request: sdk__::wipe::Sensitive<t__::chat::CreateGroupConversationRequest>) -> ::core::result::Result<t__::chat::CreateGroupConversationResponse, sdk__::failure::Failure>;
     /// Handles `delete_conversation` (`chat.delete_conversation`).
     fn delete_conversation(&self, request: t__::chat::DeleteConversationRequest) -> ::core::result::Result<t__::chat::DeleteConversationResponse, sdk__::failure::Failure>;
     /// Handles `get_address` (`chat.get_address`).
@@ -29,24 +29,22 @@ pub trait Provider: Send + Sync + 'static {
     fn get_display_name(&self, request: t__::chat::GetDisplayNameRequest) -> ::core::result::Result<t__::chat::GetDisplayNameResponse, sdk__::failure::Failure>;
     /// Handles `get_log_path` (`chat.get_log_path`).
     fn get_log_path(&self, request: t__::chat::GetLogPathRequest) -> ::core::result::Result<t__::chat::GetLogPathResponse, sdk__::failure::Failure>;
+    /// Handles `get_message` (`chat.get_message`).
+    fn get_message(&self, request: t__::chat::GetMessageRequest) -> ::core::result::Result<sdk__::wipe::Sensitive<t__::chat::GetMessageResponse>, sdk__::failure::Failure>;
     /// Handles `get_messages` (`chat.get_messages`).
-    fn get_messages(&self, request: t__::chat::GetMessagesRequest) -> ::core::result::Result<t__::chat::GetMessagesResponse, sdk__::failure::Failure>;
+    fn get_messages(&self, request: t__::chat::GetMessagesRequest) -> ::core::result::Result<sdk__::wipe::Sensitive<t__::chat::GetMessagesResponse>, sdk__::failure::Failure>;
     /// Handles `health` (`chat.health`).
     fn health(&self, request: t__::chat::HealthRequest) -> ::core::result::Result<t__::chat::HealthResponse, sdk__::failure::Failure>;
-    /// Handles `init` (`chat.init`).
-    fn init(&self, request: t__::chat::InitRequest) -> ::core::result::Result<t__::chat::InitResponse, sdk__::failure::Failure>;
     /// Handles `list_conversations` (`chat.list_conversations`).
-    fn list_conversations(&self, request: t__::chat::ListConversationsRequest) -> ::core::result::Result<t__::chat::ListConversationsResponse, sdk__::failure::Failure>;
+    fn list_conversations(&self, request: t__::chat::ListConversationsRequest) -> ::core::result::Result<sdk__::wipe::Sensitive<t__::chat::ListConversationsResponse>, sdk__::failure::Failure>;
     /// Handles `list_group_members` (`chat.list_group_members`).
     fn list_group_members(&self, request: t__::chat::ListGroupMembersRequest) -> ::core::result::Result<t__::chat::ListGroupMembersResponse, sdk__::failure::Failure>;
     /// Handles `send_message` (`chat.send_message`).
-    fn send_message(&self, request: t__::chat::SendMessageRequest) -> ::core::result::Result<t__::chat::SendMessageResponse, sdk__::failure::Failure>;
+    fn send_message(&self, request: sdk__::wipe::Sensitive<t__::chat::SendMessageRequest>) -> ::core::result::Result<t__::chat::SendMessageResponse, sdk__::failure::Failure>;
     /// Handles `set_conversation_nickname` (`chat.set_conversation_nickname`).
-    fn set_conversation_nickname(&self, request: t__::chat::SetConversationNicknameRequest) -> ::core::result::Result<t__::chat::SetConversationNicknameResponse, sdk__::failure::Failure>;
+    fn set_conversation_nickname(&self, request: sdk__::wipe::Sensitive<t__::chat::SetConversationNicknameRequest>) -> ::core::result::Result<t__::chat::SetConversationNicknameResponse, sdk__::failure::Failure>;
     /// Handles `set_display_name` (`chat.set_display_name`).
     fn set_display_name(&self, request: t__::chat::SetDisplayNameRequest) -> ::core::result::Result<t__::chat::SetDisplayNameResponse, sdk__::failure::Failure>;
-    /// Handles `shutdown` (`chat.shutdown`).
-    fn shutdown(&self, request: t__::chat::ShutdownRequest) -> ::core::result::Result<t__::chat::ShutdownResponse, sdk__::failure::Failure>;
     /// Handles `status` (`chat.status`).
     fn status(&self, request: t__::chat::StatusRequest) -> ::core::result::Result<t__::chat::StatusResponse, sdk__::failure::Failure>;
 }
@@ -65,7 +63,7 @@ pub trait ConfinedProvider: ::core::marker::Sized + 'static {
     /// Handles `create_conversation` (`chat.create_conversation`) asynchronously on the confined module thread.
     fn create_conversation(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::CreateConversationRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::CreateConversationResponse, sdk__::failure::Failure>> + 'static>>;
     /// Handles `create_group_conversation` (`chat.create_group_conversation`) asynchronously on the confined module thread.
-    fn create_group_conversation(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::CreateGroupConversationRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::CreateGroupConversationResponse, sdk__::failure::Failure>> + 'static>>;
+    fn create_group_conversation(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: sdk__::wipe::Sensitive<t__::chat::CreateGroupConversationRequest>) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::CreateGroupConversationResponse, sdk__::failure::Failure>> + 'static>>;
     /// Handles `delete_conversation` (`chat.delete_conversation`) asynchronously on the confined module thread.
     fn delete_conversation(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::DeleteConversationRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::DeleteConversationResponse, sdk__::failure::Failure>> + 'static>>;
     /// Handles `get_address` (`chat.get_address`) asynchronously on the confined module thread.
@@ -76,24 +74,22 @@ pub trait ConfinedProvider: ::core::marker::Sized + 'static {
     fn get_display_name(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::GetDisplayNameRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::GetDisplayNameResponse, sdk__::failure::Failure>> + 'static>>;
     /// Handles `get_log_path` (`chat.get_log_path`) asynchronously on the confined module thread.
     fn get_log_path(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::GetLogPathRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::GetLogPathResponse, sdk__::failure::Failure>> + 'static>>;
+    /// Handles `get_message` (`chat.get_message`) asynchronously on the confined module thread.
+    fn get_message(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::GetMessageRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<sdk__::wipe::Sensitive<t__::chat::GetMessageResponse>, sdk__::failure::Failure>> + 'static>>;
     /// Handles `get_messages` (`chat.get_messages`) asynchronously on the confined module thread.
-    fn get_messages(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::GetMessagesRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::GetMessagesResponse, sdk__::failure::Failure>> + 'static>>;
+    fn get_messages(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::GetMessagesRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<sdk__::wipe::Sensitive<t__::chat::GetMessagesResponse>, sdk__::failure::Failure>> + 'static>>;
     /// Handles `health` (`chat.health`) asynchronously on the confined module thread.
     fn health(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::HealthRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::HealthResponse, sdk__::failure::Failure>> + 'static>>;
-    /// Handles `init` (`chat.init`) asynchronously on the confined module thread.
-    fn init(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::InitRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::InitResponse, sdk__::failure::Failure>> + 'static>>;
     /// Handles `list_conversations` (`chat.list_conversations`) asynchronously on the confined module thread.
-    fn list_conversations(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::ListConversationsRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::ListConversationsResponse, sdk__::failure::Failure>> + 'static>>;
+    fn list_conversations(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::ListConversationsRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<sdk__::wipe::Sensitive<t__::chat::ListConversationsResponse>, sdk__::failure::Failure>> + 'static>>;
     /// Handles `list_group_members` (`chat.list_group_members`) asynchronously on the confined module thread.
     fn list_group_members(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::ListGroupMembersRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::ListGroupMembersResponse, sdk__::failure::Failure>> + 'static>>;
     /// Handles `send_message` (`chat.send_message`) asynchronously on the confined module thread.
-    fn send_message(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::SendMessageRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::SendMessageResponse, sdk__::failure::Failure>> + 'static>>;
+    fn send_message(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: sdk__::wipe::Sensitive<t__::chat::SendMessageRequest>) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::SendMessageResponse, sdk__::failure::Failure>> + 'static>>;
     /// Handles `set_conversation_nickname` (`chat.set_conversation_nickname`) asynchronously on the confined module thread.
-    fn set_conversation_nickname(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::SetConversationNicknameRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::SetConversationNicknameResponse, sdk__::failure::Failure>> + 'static>>;
+    fn set_conversation_nickname(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: sdk__::wipe::Sensitive<t__::chat::SetConversationNicknameRequest>) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::SetConversationNicknameResponse, sdk__::failure::Failure>> + 'static>>;
     /// Handles `set_display_name` (`chat.set_display_name`) asynchronously on the confined module thread.
     fn set_display_name(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::SetDisplayNameRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::SetDisplayNameResponse, sdk__::failure::Failure>> + 'static>>;
-    /// Handles `shutdown` (`chat.shutdown`) asynchronously on the confined module thread.
-    fn shutdown(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::ShutdownRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::ShutdownResponse, sdk__::failure::Failure>> + 'static>>;
     /// Handles `status` (`chat.status`) asynchronously on the confined module thread.
     fn status(self: ::std::rc::Rc<Self>, inv: sdk__::async_provider::Invocation, request: t__::chat::StatusRequest) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<t__::chat::StatusResponse, sdk__::failure::Failure>> + 'static>>;
 }
@@ -155,11 +151,9 @@ unsafe fn c_in_logos_chat_Conversation_created_event_t(f__: &mut sdk__::convert:
     let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Conversation_created_event_t>() };
     loop { match f__.pc {
         0 => { f__.entries.push((sdk__::cbor::Value::text("convo_id"), unsafe { sdk__::arena::in_text(s__.convo_id)? })); f__.pc = 1; }
-        1 => { f__.entries.push((sdk__::cbor::Value::text("desc"), unsafe { sdk__::arena::in_text(s__.desc)? })); f__.pc = 2; }
-        2 => { f__.entries.push((sdk__::cbor::Value::text("is_outgoing"), sdk__::cbor::Value::Bool(s__.is_outgoing))); f__.pc = 3; }
-        3 => { f__.entries.push((sdk__::cbor::Value::text("kind"), unsafe { sdk__::arena::in_text(s__.kind)? })); f__.pc = 4; }
-        4 => { f__.entries.push((sdk__::cbor::Value::text("name"), unsafe { sdk__::arena::in_text(s__.name)? })); f__.pc = 5; }
-        5 => { f__.entries.push((sdk__::cbor::Value::text("peer_label"), unsafe { sdk__::arena::in_text(s__.peer_label)? })); f__.pc = 6; }
+        1 => { f__.entries.push((sdk__::cbor::Value::text("is_outgoing"), sdk__::cbor::Value::Bool(s__.is_outgoing))); f__.pc = 2; }
+        2 => { f__.entries.push((sdk__::cbor::Value::text("kind"), unsafe { sdk__::arena::in_text(s__.kind)? })); f__.pc = 3; }
+        3 => { f__.entries.push((sdk__::cbor::Value::text("peer_label"), unsafe { sdk__::arena::in_text(s__.peer_label)? })); f__.pc = 4; }
         _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
     } }
 }
@@ -170,11 +164,9 @@ unsafe fn c_out_logos_chat_Conversation_created_event_t<'v>(a__: &mut sdk__::are
     let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Conversation_created_event_t>() };
     loop { match f__.pc {
         0 => { let fv__ = f__.v.get("convo_id").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.convo_id = sdk__::convert::out_text(a__, fv__)?; f__.pc = 1; }
-        1 => { let fv__ = f__.v.get("desc").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.desc = sdk__::convert::out_text(a__, fv__)?; f__.pc = 2; }
-        2 => { let fv__ = f__.v.get("is_outgoing").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.is_outgoing = sdk__::convert::out_bool(fv__)?; f__.pc = 3; }
-        3 => { let fv__ = f__.v.get("kind").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.kind = sdk__::convert::out_text(a__, fv__)?; f__.pc = 4; }
-        4 => { let fv__ = f__.v.get("name").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.name = sdk__::convert::out_text(a__, fv__)?; f__.pc = 5; }
-        5 => { let fv__ = f__.v.get("peer_label").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.peer_label = sdk__::convert::out_text(a__, fv__)?; f__.pc = 6; }
+        1 => { let fv__ = f__.v.get("is_outgoing").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.is_outgoing = sdk__::convert::out_bool(fv__)?; f__.pc = 2; }
+        2 => { let fv__ = f__.v.get("kind").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.kind = sdk__::convert::out_text(a__, fv__)?; f__.pc = 3; }
+        3 => { let fv__ = f__.v.get("peer_label").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.peer_label = sdk__::convert::out_text(a__, fv__)?; f__.pc = 4; }
         _ => return ::core::result::Result::Ok(::core::option::Option::None),
     } }
 }
@@ -336,7 +328,6 @@ unsafe fn c_in_logos_chat_Failure_code_t(f__: &mut sdk__::convert::InFrame, inc_
         3 => ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::text("internal"))),
         4 => ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::text("invalid-argument"))),
         5 => ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::text("not-found"))),
-        6 => ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::text("not-initialised"))),
         k__ => ::core::result::Result::Err(::std::format!("invalid discriminant {k__} for logos_chat_Failure_code_t")),
     }
 }
@@ -353,9 +344,8 @@ unsafe fn c_out_logos_chat_Failure_code_t<'v>(a__: &mut sdk__::arena::CallArena,
         4 => { d__.kind = 1; ::core::result::Result::Ok(::core::option::Option::None) }
         2 => { d__.kind = 2; ::core::result::Result::Ok(::core::option::Option::None) }
         0 => { d__.kind = 3; ::core::result::Result::Ok(::core::option::Option::None) }
-        6 => { d__.kind = 4; ::core::result::Result::Ok(::core::option::Option::None) }
+        5 => { d__.kind = 4; ::core::result::Result::Ok(::core::option::Option::None) }
         1 => { d__.kind = 5; ::core::result::Result::Ok(::core::option::Option::None) }
-        5 => { d__.kind = 6; ::core::result::Result::Ok(::core::option::Option::None) }
         _ => ::core::result::Result::Err(::std::string::String::from("unexpected choice arm")),
     }
 }
@@ -403,17 +393,6 @@ unsafe fn c_out_logos_chat_Group_member_t<'v>(a__: &mut sdk__::arena::CallArena,
 }
 
 #[rustfmt::skip]
-unsafe fn c_in_logos_chat_Init_response_AR_Map_t(f__: &mut sdk__::convert::InFrame, _inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
-    sdk__::convert::depth_check(f__.depth)?;
-    ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::std::vec::Vec::new())))
-}
-#[rustfmt::skip]
-unsafe fn c_out_logos_chat_Init_response_AR_Map_t<'v>(_a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
-    sdk__::convert::depth_check(f__.depth)?;
-    ::core::result::Result::Ok(::core::option::Option::None)
-}
-
-#[rustfmt::skip]
 unsafe fn c_in_logos_chat_Members_changed_event_t(f__: &mut sdk__::convert::InFrame, mut inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
     sdk__::convert::depth_check(f__.depth)?;
     let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Members_changed_event_t>() };
@@ -443,7 +422,8 @@ unsafe fn c_in_logos_chat_Message_t(f__: &mut sdk__::convert::InFrame, mut inc__
         2 => { f__.entries.push((sdk__::cbor::Value::text("from_self"), sdk__::cbor::Value::Bool(s__.from_self))); f__.pc = 3; }
         3 => { if !s__.has_message_id { f__.pc = 4; continue; } f__.entries.push((sdk__::cbor::Value::text("message_id"), unsafe { sdk__::arena::in_text(s__.message_id)? })); f__.pc = 4; }
         4 => { if !s__.has_sender { f__.pc = 5; continue; } f__.entries.push((sdk__::cbor::Value::text("sender"), unsafe { sdk__::arena::in_text(s__.sender)? })); f__.pc = 5; }
-        5 => { f__.entries.push((sdk__::cbor::Value::text("timestamp_ms"), sdk__::cbor::Value::Uint(s__.timestamp_ms))); f__.pc = 6; }
+        5 => { f__.entries.push((sdk__::cbor::Value::text("seq"), sdk__::cbor::Value::Uint(s__.seq))); f__.pc = 6; }
+        6 => { f__.entries.push((sdk__::cbor::Value::text("timestamp_ms"), sdk__::cbor::Value::Uint(s__.timestamp_ms))); f__.pc = 7; }
         _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
     } }
 }
@@ -458,7 +438,8 @@ unsafe fn c_out_logos_chat_Message_t<'v>(a__: &mut sdk__::arena::CallArena, f__:
         2 => { let fv__ = f__.v.get("from_self").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.from_self = sdk__::convert::out_bool(fv__)?; f__.pc = 3; }
         3 => { let ::core::option::Option::Some(fv__) = f__.v.get("message_id") else { d__.has_message_id = false; f__.pc = 4; continue; }; d__.has_message_id = true; d__.message_id = sdk__::convert::out_text(a__, fv__)?; f__.pc = 4; }
         4 => { let ::core::option::Option::Some(fv__) = f__.v.get("sender") else { d__.has_sender = false; f__.pc = 5; continue; }; d__.has_sender = true; d__.sender = sdk__::convert::out_text(a__, fv__)?; f__.pc = 5; }
-        5 => { let fv__ = f__.v.get("timestamp_ms").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.timestamp_ms = sdk__::convert::out_u64(fv__)?; f__.pc = 6; }
+        5 => { let fv__ = f__.v.get("seq").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.seq = sdk__::convert::out_u64(fv__)?; f__.pc = 6; }
+        6 => { let fv__ = f__.v.get("timestamp_ms").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.timestamp_ms = sdk__::convert::out_u64(fv__)?; f__.pc = 7; }
         _ => return ::core::result::Result::Ok(::core::option::Option::None),
     } }
 }
@@ -469,7 +450,7 @@ unsafe fn c_in_logos_chat_Message_delivered_event_t(f__: &mut sdk__::convert::In
     let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Message_delivered_event_t>() };
     loop { match f__.pc {
         0 => { f__.entries.push((sdk__::cbor::Value::text("convo_id"), unsafe { sdk__::arena::in_text(s__.convo_id)? })); f__.pc = 1; }
-        1 => { f__.entries.push((sdk__::cbor::Value::text("message_id"), unsafe { sdk__::arena::in_text(s__.message_id)? })); f__.pc = 2; }
+        1 => { f__.entries.push((sdk__::cbor::Value::text("seq"), sdk__::cbor::Value::Uint(s__.seq))); f__.pc = 2; }
         _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
     } }
 }
@@ -480,7 +461,7 @@ unsafe fn c_out_logos_chat_Message_delivered_event_t<'v>(a__: &mut sdk__::arena:
     let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Message_delivered_event_t>() };
     loop { match f__.pc {
         0 => { let fv__ = f__.v.get("convo_id").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.convo_id = sdk__::convert::out_text(a__, fv__)?; f__.pc = 1; }
-        1 => { let fv__ = f__.v.get("message_id").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.message_id = sdk__::convert::out_text(a__, fv__)?; f__.pc = 2; }
+        1 => { let fv__ = f__.v.get("seq").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.seq = sdk__::convert::out_u64(fv__)?; f__.pc = 2; }
         _ => return ::core::result::Result::Ok(::core::option::Option::None),
     } }
 }
@@ -490,9 +471,9 @@ unsafe fn c_in_logos_chat_Message_received_event_t(f__: &mut sdk__::convert::InF
     sdk__::convert::depth_check(f__.depth)?;
     let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Message_received_event_t>() };
     loop { match f__.pc {
-        0 => { f__.entries.push((sdk__::cbor::Value::text("content"), unsafe { sdk__::arena::in_text(s__.content)? })); f__.pc = 1; }
-        1 => { f__.entries.push((sdk__::cbor::Value::text("convo_id"), unsafe { sdk__::arena::in_text(s__.convo_id)? })); f__.pc = 2; }
-        2 => { f__.entries.push((sdk__::cbor::Value::text("sender"), unsafe { sdk__::arena::in_text(s__.sender)? })); f__.pc = 3; }
+        0 => { f__.entries.push((sdk__::cbor::Value::text("convo_id"), unsafe { sdk__::arena::in_text(s__.convo_id)? })); f__.pc = 1; }
+        1 => { f__.entries.push((sdk__::cbor::Value::text("sender"), unsafe { sdk__::arena::in_text(s__.sender)? })); f__.pc = 2; }
+        2 => { f__.entries.push((sdk__::cbor::Value::text("seq"), sdk__::cbor::Value::Uint(s__.seq))); f__.pc = 3; }
         3 => { f__.entries.push((sdk__::cbor::Value::text("timestamp_ms"), sdk__::cbor::Value::Uint(s__.timestamp_ms))); f__.pc = 4; }
         _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
     } }
@@ -503,9 +484,9 @@ unsafe fn c_out_logos_chat_Message_received_event_t<'v>(a__: &mut sdk__::arena::
     sdk__::convert::depth_check(f__.depth)?;
     let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Message_received_event_t>() };
     loop { match f__.pc {
-        0 => { let fv__ = f__.v.get("content").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.content = sdk__::convert::out_text(a__, fv__)?; f__.pc = 1; }
-        1 => { let fv__ = f__.v.get("convo_id").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.convo_id = sdk__::convert::out_text(a__, fv__)?; f__.pc = 2; }
-        2 => { let fv__ = f__.v.get("sender").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.sender = sdk__::convert::out_text(a__, fv__)?; f__.pc = 3; }
+        0 => { let fv__ = f__.v.get("convo_id").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.convo_id = sdk__::convert::out_text(a__, fv__)?; f__.pc = 1; }
+        1 => { let fv__ = f__.v.get("sender").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.sender = sdk__::convert::out_text(a__, fv__)?; f__.pc = 2; }
+        2 => { let fv__ = f__.v.get("seq").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.seq = sdk__::convert::out_u64(fv__)?; f__.pc = 3; }
         3 => { let fv__ = f__.v.get("timestamp_ms").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.timestamp_ms = sdk__::convert::out_u64(fv__)?; f__.pc = 4; }
         _ => return ::core::result::Result::Ok(::core::option::Option::None),
     } }
@@ -516,10 +497,9 @@ unsafe fn c_in_logos_chat_Message_sent_event_t(f__: &mut sdk__::convert::InFrame
     sdk__::convert::depth_check(f__.depth)?;
     let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Message_sent_event_t>() };
     loop { match f__.pc {
-        0 => { f__.entries.push((sdk__::cbor::Value::text("content"), unsafe { sdk__::arena::in_text(s__.content)? })); f__.pc = 1; }
-        1 => { f__.entries.push((sdk__::cbor::Value::text("convo_id"), unsafe { sdk__::arena::in_text(s__.convo_id)? })); f__.pc = 2; }
-        2 => { f__.entries.push((sdk__::cbor::Value::text("message_id"), unsafe { sdk__::arena::in_text(s__.message_id)? })); f__.pc = 3; }
-        3 => { f__.entries.push((sdk__::cbor::Value::text("timestamp_ms"), sdk__::cbor::Value::Uint(s__.timestamp_ms))); f__.pc = 4; }
+        0 => { f__.entries.push((sdk__::cbor::Value::text("convo_id"), unsafe { sdk__::arena::in_text(s__.convo_id)? })); f__.pc = 1; }
+        1 => { f__.entries.push((sdk__::cbor::Value::text("seq"), sdk__::cbor::Value::Uint(s__.seq))); f__.pc = 2; }
+        2 => { f__.entries.push((sdk__::cbor::Value::text("timestamp_ms"), sdk__::cbor::Value::Uint(s__.timestamp_ms))); f__.pc = 3; }
         _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
     } }
 }
@@ -529,23 +509,31 @@ unsafe fn c_out_logos_chat_Message_sent_event_t<'v>(a__: &mut sdk__::arena::Call
     sdk__::convert::depth_check(f__.depth)?;
     let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Message_sent_event_t>() };
     loop { match f__.pc {
-        0 => { let fv__ = f__.v.get("content").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.content = sdk__::convert::out_text(a__, fv__)?; f__.pc = 1; }
-        1 => { let fv__ = f__.v.get("convo_id").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.convo_id = sdk__::convert::out_text(a__, fv__)?; f__.pc = 2; }
-        2 => { let fv__ = f__.v.get("message_id").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.message_id = sdk__::convert::out_text(a__, fv__)?; f__.pc = 3; }
-        3 => { let fv__ = f__.v.get("timestamp_ms").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.timestamp_ms = sdk__::convert::out_u64(fv__)?; f__.pc = 4; }
+        0 => { let fv__ = f__.v.get("convo_id").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.convo_id = sdk__::convert::out_text(a__, fv__)?; f__.pc = 1; }
+        1 => { let fv__ = f__.v.get("seq").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.seq = sdk__::convert::out_u64(fv__)?; f__.pc = 2; }
+        2 => { let fv__ = f__.v.get("timestamp_ms").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.timestamp_ms = sdk__::convert::out_u64(fv__)?; f__.pc = 3; }
         _ => return ::core::result::Result::Ok(::core::option::Option::None),
     } }
 }
 
 #[rustfmt::skip]
-unsafe fn c_in_logos_chat_Send_message_response_AR_Map_t(f__: &mut sdk__::convert::InFrame, _inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
+unsafe fn c_in_logos_chat_Send_message_response_AR_Map_seq_t(f__: &mut sdk__::convert::InFrame, mut inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
     sdk__::convert::depth_check(f__.depth)?;
-    ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::std::vec::Vec::new())))
+    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Send_message_response_AR_Map_seq_t>() };
+    loop { match f__.pc {
+        0 => { f__.entries.push((sdk__::cbor::Value::text("seq"), sdk__::cbor::Value::Uint(s__.seq))); f__.pc = 1; }
+        _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
+    } }
 }
+
 #[rustfmt::skip]
-unsafe fn c_out_logos_chat_Send_message_response_AR_Map_t<'v>(_a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
+unsafe fn c_out_logos_chat_Send_message_response_AR_Map_seq_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
     sdk__::convert::depth_check(f__.depth)?;
-    ::core::result::Result::Ok(::core::option::Option::None)
+    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Send_message_response_AR_Map_seq_t>() };
+    loop { match f__.pc {
+        0 => { let fv__ = f__.v.get("seq").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.seq = sdk__::convert::out_u64(fv__)?; f__.pc = 1; }
+        _ => return ::core::result::Result::Ok(::core::option::Option::None),
+    } }
 }
 
 #[rustfmt::skip]
@@ -566,17 +554,6 @@ unsafe fn c_in_logos_chat_Set_display_name_response_AR_Map_t(f__: &mut sdk__::co
 }
 #[rustfmt::skip]
 unsafe fn c_out_logos_chat_Set_display_name_response_AR_Map_t<'v>(_a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
-    sdk__::convert::depth_check(f__.depth)?;
-    ::core::result::Result::Ok(::core::option::Option::None)
-}
-
-#[rustfmt::skip]
-unsafe fn c_in_logos_chat_Shutdown_response_AR_Map_t(f__: &mut sdk__::convert::InFrame, _inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
-    sdk__::convert::depth_check(f__.depth)?;
-    ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::std::vec::Vec::new())))
-}
-#[rustfmt::skip]
-unsafe fn c_out_logos_chat_Shutdown_response_AR_Map_t<'v>(_a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
     sdk__::convert::depth_check(f__.depth)?;
     ::core::result::Result::Ok(::core::option::Option::None)
 }
@@ -625,6 +602,75 @@ unsafe fn c_out_logos_chat_Failure_t<'v>(a__: &mut sdk__::arena::CallArena, f__:
     loop { match f__.pc {
         0 => { let fv__ = f__.v.get("code").ok_or_else(|| ::std::string::String::from("missing field"))?; f__.pc = 1; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Failure_code_t, fv__, (&raw mut d__.code).cast(), f__.depth + 1))); }
         1 => { let ::core::option::Option::Some(fv__) = f__.v.get("detail") else { d__.has_detail = false; f__.pc = 2; continue; }; d__.has_detail = true; d__.detail = sdk__::convert::out_text(a__, fv__)?; f__.pc = 2; }
+        _ => return ::core::result::Result::Ok(::core::option::Option::None),
+    } }
+}
+
+#[rustfmt::skip]
+unsafe fn c_in_logos_chat_Get_message_response_AR_Map_message_t(f__: &mut sdk__::convert::InFrame, mut inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Get_message_response_AR_Map_message_t>() };
+    loop { match f__.pc {
+        0 => { f__.pc = 1; return ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Message_t, (&raw const s__.message).cast(), f__.depth + 1))); }
+        1 => { f__.entries.push((sdk__::cbor::Value::text("message"), inc__.take().unwrap())); f__.pc = 2; }
+        _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
+    } }
+}
+
+#[rustfmt::skip]
+unsafe fn c_out_logos_chat_Get_message_response_AR_Map_message_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Get_message_response_AR_Map_message_t>() };
+    loop { match f__.pc {
+        0 => { let fv__ = f__.v.get("message").ok_or_else(|| ::std::string::String::from("missing field"))?; f__.pc = 1; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Message_t, fv__, (&raw mut d__.message).cast(), f__.depth + 1))); }
+        _ => return ::core::result::Result::Ok(::core::option::Option::None),
+    } }
+}
+
+#[rustfmt::skip]
+unsafe fn c_in_logos_chat_Get_messages_response_AR_Map_messages_older_t(f__: &mut sdk__::convert::InFrame, mut inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Get_messages_response_AR_Map_messages_older_t>() };
+    loop { match f__.pc {
+        0 => { let n__ = sdk__::arena::counted(s__.messages, s__.messages_count)?; if n__ == 0 { f__.entries.push((sdk__::cbor::Value::text("messages"), sdk__::cbor::Value::Array(::std::vec::Vec::new()))); f__.pc = 2; } else { f__.list = ::std::vec::Vec::with_capacity(n__); f__.i = 1; f__.pc = 1; return ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Message_t, s__.messages.cast(), f__.depth + 2))); } }
+        1 => { if let ::core::option::Option::Some(v__) = inc__.take() { f__.list.push(v__); } if f__.i < s__.messages_count { let idx__ = f__.i; f__.i += 1; return ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Message_t, unsafe { s__.messages.add(idx__) }.cast(), f__.depth + 2))); } f__.entries.push((sdk__::cbor::Value::text("messages"), sdk__::cbor::Value::Array(::core::mem::take(&mut f__.list)))); f__.pc = 2; }
+        2 => { f__.entries.push((sdk__::cbor::Value::text("older"), sdk__::cbor::Value::Bool(s__.older))); f__.pc = 3; }
+        _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
+    } }
+}
+
+#[rustfmt::skip]
+unsafe fn c_out_logos_chat_Get_messages_response_AR_Map_messages_older_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Get_messages_response_AR_Map_messages_older_t>() };
+    loop { match f__.pc {
+        0 => { let fv__ = f__.v.get("messages").ok_or_else(|| ::std::string::String::from("missing field"))?; let xs__ = fv__.as_array().ok_or_else(|| ::std::string::String::from("expected list"))?; let buf__ = a__.list::<t__::C::logos_chat_Message_t>(xs__.len())?; d__.messages = buf__.cast_const(); d__.messages_count = xs__.len(); if xs__.is_empty() { f__.pc = 2; } else { f__.list_dst = buf__.cast(); f__.i = 1; f__.pc = 1; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Message_t, &xs__[0], buf__.cast(), f__.depth + 2))); } }
+        1 => { let xs__ = f__.v.get("messages").and_then(sdk__::cbor::Value::as_array).ok_or_else(|| ::std::string::String::from("expected list"))?; if f__.i < xs__.len() { let idx__ = f__.i; f__.i += 1; let dst__ = unsafe { f__.list_dst.cast::<t__::C::logos_chat_Message_t>().add(idx__) }; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Message_t, &xs__[idx__], dst__.cast(), f__.depth + 2))); } f__.pc = 2; }
+        2 => { let fv__ = f__.v.get("older").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.older = sdk__::convert::out_bool(fv__)?; f__.pc = 3; }
+        _ => return ::core::result::Result::Ok(::core::option::Option::None),
+    } }
+}
+
+#[rustfmt::skip]
+unsafe fn c_in_logos_chat_List_conversations_response_AR_Map_conversations_t(f__: &mut sdk__::convert::InFrame, mut inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_List_conversations_response_AR_Map_conversations_t>() };
+    loop { match f__.pc {
+        0 => { let n__ = sdk__::arena::counted(s__.conversations, s__.conversations_count)?; if n__ == 0 { f__.entries.push((sdk__::cbor::Value::text("conversations"), sdk__::cbor::Value::Array(::std::vec::Vec::new()))); f__.pc = 2; } else { f__.list = ::std::vec::Vec::with_capacity(n__); f__.i = 1; f__.pc = 1; return ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Conversation_t, s__.conversations.cast(), f__.depth + 2))); } }
+        1 => { if let ::core::option::Option::Some(v__) = inc__.take() { f__.list.push(v__); } if f__.i < s__.conversations_count { let idx__ = f__.i; f__.i += 1; return ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Conversation_t, unsafe { s__.conversations.add(idx__) }.cast(), f__.depth + 2))); } f__.entries.push((sdk__::cbor::Value::text("conversations"), sdk__::cbor::Value::Array(::core::mem::take(&mut f__.list)))); f__.pc = 2; }
+        2 => { if !s__.has_next { f__.pc = 3; continue; } f__.entries.push((sdk__::cbor::Value::text("next"), sdk__::cbor::Value::Uint(s__.next))); f__.pc = 3; }
+        _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
+    } }
+}
+
+#[rustfmt::skip]
+unsafe fn c_out_logos_chat_List_conversations_response_AR_Map_conversations_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_List_conversations_response_AR_Map_conversations_t>() };
+    loop { match f__.pc {
+        0 => { let fv__ = f__.v.get("conversations").ok_or_else(|| ::std::string::String::from("missing field"))?; let xs__ = fv__.as_array().ok_or_else(|| ::std::string::String::from("expected list"))?; let buf__ = a__.list::<t__::C::logos_chat_Conversation_t>(xs__.len())?; d__.conversations = buf__.cast_const(); d__.conversations_count = xs__.len(); if xs__.is_empty() { f__.pc = 2; } else { f__.list_dst = buf__.cast(); f__.i = 1; f__.pc = 1; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Conversation_t, &xs__[0], buf__.cast(), f__.depth + 2))); } }
+        1 => { let xs__ = f__.v.get("conversations").and_then(sdk__::cbor::Value::as_array).ok_or_else(|| ::std::string::String::from("expected list"))?; if f__.i < xs__.len() { let idx__ = f__.i; f__.i += 1; let dst__ = unsafe { f__.list_dst.cast::<t__::C::logos_chat_Conversation_t>().add(idx__) }; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Conversation_t, &xs__[idx__], dst__.cast(), f__.depth + 2))); } f__.pc = 2; }
+        2 => { let ::core::option::Option::Some(fv__) = f__.v.get("next") else { d__.has_next = false; f__.pc = 3; continue; }; d__.has_next = true; d__.next = sdk__::convert::out_u64(fv__)?; f__.pc = 3; }
         _ => return ::core::result::Result::Ok(::core::option::Option::None),
     } }
 }
@@ -735,9 +781,9 @@ unsafe fn c_out_logos_chat_Get_debug_data_response_AR_Map_failure_t<'v>(a__: &mu
 }
 
 #[rustfmt::skip]
-unsafe fn c_in_logos_chat_Init_response_AR_Map_failure_t(f__: &mut sdk__::convert::InFrame, mut inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
+unsafe fn c_in_logos_chat_Get_message_response_AR_Map_failure_t(f__: &mut sdk__::convert::InFrame, mut inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
     sdk__::convert::depth_check(f__.depth)?;
-    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Init_response_AR_Map_failure_t>() };
+    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Get_message_response_AR_Map_failure_t>() };
     loop { match f__.pc {
         0 => { f__.pc = 1; return ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Failure_t, (&raw const s__.failure).cast(), f__.depth + 1))); }
         1 => { f__.entries.push((sdk__::cbor::Value::text("failure"), inc__.take().unwrap())); f__.pc = 2; }
@@ -746,9 +792,51 @@ unsafe fn c_in_logos_chat_Init_response_AR_Map_failure_t(f__: &mut sdk__::conver
 }
 
 #[rustfmt::skip]
-unsafe fn c_out_logos_chat_Init_response_AR_Map_failure_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
+unsafe fn c_out_logos_chat_Get_message_response_AR_Map_failure_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
     sdk__::convert::depth_check(f__.depth)?;
-    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Init_response_AR_Map_failure_t>() };
+    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Get_message_response_AR_Map_failure_t>() };
+    loop { match f__.pc {
+        0 => { let fv__ = f__.v.get("failure").ok_or_else(|| ::std::string::String::from("missing field"))?; f__.pc = 1; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Failure_t, fv__, (&raw mut d__.failure).cast(), f__.depth + 1))); }
+        _ => return ::core::result::Result::Ok(::core::option::Option::None),
+    } }
+}
+
+#[rustfmt::skip]
+unsafe fn c_in_logos_chat_Get_messages_response_AR_Map_failure_t(f__: &mut sdk__::convert::InFrame, mut inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Get_messages_response_AR_Map_failure_t>() };
+    loop { match f__.pc {
+        0 => { f__.pc = 1; return ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Failure_t, (&raw const s__.failure).cast(), f__.depth + 1))); }
+        1 => { f__.entries.push((sdk__::cbor::Value::text("failure"), inc__.take().unwrap())); f__.pc = 2; }
+        _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
+    } }
+}
+
+#[rustfmt::skip]
+unsafe fn c_out_logos_chat_Get_messages_response_AR_Map_failure_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Get_messages_response_AR_Map_failure_t>() };
+    loop { match f__.pc {
+        0 => { let fv__ = f__.v.get("failure").ok_or_else(|| ::std::string::String::from("missing field"))?; f__.pc = 1; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Failure_t, fv__, (&raw mut d__.failure).cast(), f__.depth + 1))); }
+        _ => return ::core::result::Result::Ok(::core::option::Option::None),
+    } }
+}
+
+#[rustfmt::skip]
+unsafe fn c_in_logos_chat_List_conversations_response_AR_Map_failure_t(f__: &mut sdk__::convert::InFrame, mut inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_List_conversations_response_AR_Map_failure_t>() };
+    loop { match f__.pc {
+        0 => { f__.pc = 1; return ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Failure_t, (&raw const s__.failure).cast(), f__.depth + 1))); }
+        1 => { f__.entries.push((sdk__::cbor::Value::text("failure"), inc__.take().unwrap())); f__.pc = 2; }
+        _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
+    } }
+}
+
+#[rustfmt::skip]
+unsafe fn c_out_logos_chat_List_conversations_response_AR_Map_failure_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_List_conversations_response_AR_Map_failure_t>() };
     loop { match f__.pc {
         0 => { let fv__ = f__.v.get("failure").ok_or_else(|| ::std::string::String::from("missing field"))?; f__.pc = 1; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Failure_t, fv__, (&raw mut d__.failure).cast(), f__.depth + 1))); }
         _ => return ::core::result::Result::Ok(::core::option::Option::None),
@@ -812,27 +900,6 @@ unsafe fn c_in_logos_chat_Set_display_name_response_AR_Map_failure_t(f__: &mut s
 unsafe fn c_out_logos_chat_Set_display_name_response_AR_Map_failure_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
     sdk__::convert::depth_check(f__.depth)?;
     let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Set_display_name_response_AR_Map_failure_t>() };
-    loop { match f__.pc {
-        0 => { let fv__ = f__.v.get("failure").ok_or_else(|| ::std::string::String::from("missing field"))?; f__.pc = 1; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Failure_t, fv__, (&raw mut d__.failure).cast(), f__.depth + 1))); }
-        _ => return ::core::result::Result::Ok(::core::option::Option::None),
-    } }
-}
-
-#[rustfmt::skip]
-unsafe fn c_in_logos_chat_Shutdown_response_AR_Map_failure_t(f__: &mut sdk__::convert::InFrame, mut inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
-    sdk__::convert::depth_check(f__.depth)?;
-    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Shutdown_response_AR_Map_failure_t>() };
-    loop { match f__.pc {
-        0 => { f__.pc = 1; return ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Failure_t, (&raw const s__.failure).cast(), f__.depth + 1))); }
-        1 => { f__.entries.push((sdk__::cbor::Value::text("failure"), inc__.take().unwrap())); f__.pc = 2; }
-        _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
-    } }
-}
-
-#[rustfmt::skip]
-unsafe fn c_out_logos_chat_Shutdown_response_AR_Map_failure_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
-    sdk__::convert::depth_check(f__.depth)?;
-    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Shutdown_response_AR_Map_failure_t>() };
     loop { match f__.pc {
         0 => { let fv__ = f__.v.get("failure").ok_or_else(|| ::std::string::String::from("missing field"))?; f__.pc = 1; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Failure_t, fv__, (&raw mut d__.failure).cast(), f__.depth + 1))); }
         _ => return ::core::result::Result::Ok(::core::option::Option::None),
@@ -970,27 +1037,79 @@ unsafe fn c_out_logos_chat_Get_debug_data_response_t<'v>(a__: &mut sdk__::arena:
 }
 
 #[rustfmt::skip]
-unsafe fn c_in_logos_chat_Init_response_t(f__: &mut sdk__::convert::InFrame, inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
+unsafe fn c_in_logos_chat_Get_message_response_t(f__: &mut sdk__::convert::InFrame, inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
     sdk__::convert::depth_check(f__.depth)?;
     if f__.pc == 1 { return ::core::result::Result::Ok(sdk__::convert::InAction::Done(inc__.unwrap())); }
-    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Init_response_t>() };
+    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Get_message_response_t>() };
     match s__.kind {
-        0 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Init_response_AR_Map_t, (unsafe { &raw const s__.value.arm_Map }).cast(), f__.depth + 1))) }
-        1 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Init_response_AR_Map_failure_t, (unsafe { &raw const s__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
-        k__ => ::core::result::Result::Err(::std::format!("invalid discriminant {k__} for logos_chat_Init_response_t")),
+        0 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Get_message_response_AR_Map_failure_t, (unsafe { &raw const s__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
+        1 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Get_message_response_AR_Map_message_t, (unsafe { &raw const s__.value.arm_Map_message }).cast(), f__.depth + 1))) }
+        k__ => ::core::result::Result::Err(::std::format!("invalid discriminant {k__} for logos_chat_Get_message_response_t")),
     }
 }
 
 #[rustfmt::skip]
-unsafe fn c_out_logos_chat_Init_response_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
+unsafe fn c_out_logos_chat_Get_message_response_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
     sdk__::convert::depth_check(f__.depth)?;
     if f__.pc == 1 { return ::core::result::Result::Ok(::core::option::Option::None); }
     f__.pc = 1;
-    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Init_response_t>() };
-    let arm__ = sdk__::schema::select_arm(<t__::chat::InitResponse as sdk__::typed::Typed>::schema(), f__.v).ok_or_else(|| ::std::string::String::from("no matching choice arm"))?;
+    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Get_message_response_t>() };
+    let arm__ = sdk__::schema::select_arm(<t__::chat::GetMessageResponse as sdk__::typed::Typed>::schema(), f__.v).ok_or_else(|| ::std::string::String::from("no matching choice arm"))?;
     match arm__ {
-        0 => { d__.kind = 0; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Init_response_AR_Map_t, f__.v, (unsafe { &raw mut d__.value.arm_Map }).cast(), f__.depth + 1))) }
-        1 => { d__.kind = 1; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Init_response_AR_Map_failure_t, f__.v, (unsafe { &raw mut d__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
+        0 => { d__.kind = 0; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Get_message_response_AR_Map_failure_t, f__.v, (unsafe { &raw mut d__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
+        1 => { d__.kind = 1; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Get_message_response_AR_Map_message_t, f__.v, (unsafe { &raw mut d__.value.arm_Map_message }).cast(), f__.depth + 1))) }
+        _ => ::core::result::Result::Err(::std::string::String::from("unexpected choice arm")),
+    }
+}
+
+#[rustfmt::skip]
+unsafe fn c_in_logos_chat_Get_messages_response_t(f__: &mut sdk__::convert::InFrame, inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    if f__.pc == 1 { return ::core::result::Result::Ok(sdk__::convert::InAction::Done(inc__.unwrap())); }
+    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Get_messages_response_t>() };
+    match s__.kind {
+        0 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Get_messages_response_AR_Map_failure_t, (unsafe { &raw const s__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
+        1 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Get_messages_response_AR_Map_messages_older_t, (unsafe { &raw const s__.value.arm_Map_messages_older }).cast(), f__.depth + 1))) }
+        k__ => ::core::result::Result::Err(::std::format!("invalid discriminant {k__} for logos_chat_Get_messages_response_t")),
+    }
+}
+
+#[rustfmt::skip]
+unsafe fn c_out_logos_chat_Get_messages_response_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    if f__.pc == 1 { return ::core::result::Result::Ok(::core::option::Option::None); }
+    f__.pc = 1;
+    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Get_messages_response_t>() };
+    let arm__ = sdk__::schema::select_arm(<t__::chat::GetMessagesResponse as sdk__::typed::Typed>::schema(), f__.v).ok_or_else(|| ::std::string::String::from("no matching choice arm"))?;
+    match arm__ {
+        0 => { d__.kind = 0; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Get_messages_response_AR_Map_failure_t, f__.v, (unsafe { &raw mut d__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
+        1 => { d__.kind = 1; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Get_messages_response_AR_Map_messages_older_t, f__.v, (unsafe { &raw mut d__.value.arm_Map_messages_older }).cast(), f__.depth + 1))) }
+        _ => ::core::result::Result::Err(::std::string::String::from("unexpected choice arm")),
+    }
+}
+
+#[rustfmt::skip]
+unsafe fn c_in_logos_chat_List_conversations_response_t(f__: &mut sdk__::convert::InFrame, inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    if f__.pc == 1 { return ::core::result::Result::Ok(sdk__::convert::InAction::Done(inc__.unwrap())); }
+    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_List_conversations_response_t>() };
+    match s__.kind {
+        0 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_List_conversations_response_AR_Map_conversations_t, (unsafe { &raw const s__.value.arm_Map_conversations }).cast(), f__.depth + 1))) }
+        1 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_List_conversations_response_AR_Map_failure_t, (unsafe { &raw const s__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
+        k__ => ::core::result::Result::Err(::std::format!("invalid discriminant {k__} for logos_chat_List_conversations_response_t")),
+    }
+}
+
+#[rustfmt::skip]
+unsafe fn c_out_logos_chat_List_conversations_response_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
+    sdk__::convert::depth_check(f__.depth)?;
+    if f__.pc == 1 { return ::core::result::Result::Ok(::core::option::Option::None); }
+    f__.pc = 1;
+    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_List_conversations_response_t>() };
+    let arm__ = sdk__::schema::select_arm(<t__::chat::ListConversationsResponse as sdk__::typed::Typed>::schema(), f__.v).ok_or_else(|| ::std::string::String::from("no matching choice arm"))?;
+    match arm__ {
+        1 => { d__.kind = 0; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_List_conversations_response_AR_Map_conversations_t, f__.v, (unsafe { &raw mut d__.value.arm_Map_conversations }).cast(), f__.depth + 1))) }
+        0 => { d__.kind = 1; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_List_conversations_response_AR_Map_failure_t, f__.v, (unsafe { &raw mut d__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
         _ => ::core::result::Result::Err(::std::string::String::from("unexpected choice arm")),
     }
 }
@@ -1001,8 +1120,8 @@ unsafe fn c_in_logos_chat_Send_message_response_t(f__: &mut sdk__::convert::InFr
     if f__.pc == 1 { return ::core::result::Result::Ok(sdk__::convert::InAction::Done(inc__.unwrap())); }
     let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Send_message_response_t>() };
     match s__.kind {
-        0 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Send_message_response_AR_Map_t, (unsafe { &raw const s__.value.arm_Map }).cast(), f__.depth + 1))) }
-        1 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Send_message_response_AR_Map_failure_t, (unsafe { &raw const s__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
+        0 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Send_message_response_AR_Map_failure_t, (unsafe { &raw const s__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
+        1 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Send_message_response_AR_Map_seq_t, (unsafe { &raw const s__.value.arm_Map_seq }).cast(), f__.depth + 1))) }
         k__ => ::core::result::Result::Err(::std::format!("invalid discriminant {k__} for logos_chat_Send_message_response_t")),
     }
 }
@@ -1015,8 +1134,8 @@ unsafe fn c_out_logos_chat_Send_message_response_t<'v>(a__: &mut sdk__::arena::C
     let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Send_message_response_t>() };
     let arm__ = sdk__::schema::select_arm(<t__::chat::SendMessageResponse as sdk__::typed::Typed>::schema(), f__.v).ok_or_else(|| ::std::string::String::from("no matching choice arm"))?;
     match arm__ {
-        0 => { d__.kind = 0; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Send_message_response_AR_Map_t, f__.v, (unsafe { &raw mut d__.value.arm_Map }).cast(), f__.depth + 1))) }
-        1 => { d__.kind = 1; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Send_message_response_AR_Map_failure_t, f__.v, (unsafe { &raw mut d__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
+        1 => { d__.kind = 0; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Send_message_response_AR_Map_failure_t, f__.v, (unsafe { &raw mut d__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
+        0 => { d__.kind = 1; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Send_message_response_AR_Map_seq_t, f__.v, (unsafe { &raw mut d__.value.arm_Map_seq }).cast(), f__.depth + 1))) }
         _ => ::core::result::Result::Err(::std::string::String::from("unexpected choice arm")),
     }
 }
@@ -1073,32 +1192,6 @@ unsafe fn c_out_logos_chat_Set_display_name_response_t<'v>(a__: &mut sdk__::aren
     }
 }
 
-#[rustfmt::skip]
-unsafe fn c_in_logos_chat_Shutdown_response_t(f__: &mut sdk__::convert::InFrame, inc__: ::core::option::Option<sdk__::cbor::Value>) -> ::core::result::Result<sdk__::convert::InAction, ::std::string::String> {
-    sdk__::convert::depth_check(f__.depth)?;
-    if f__.pc == 1 { return ::core::result::Result::Ok(sdk__::convert::InAction::Done(inc__.unwrap())); }
-    let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Shutdown_response_t>() };
-    match s__.kind {
-        0 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Shutdown_response_AR_Map_t, (unsafe { &raw const s__.value.arm_Map }).cast(), f__.depth + 1))) }
-        1 => { f__.pc = 1; ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Shutdown_response_AR_Map_failure_t, (unsafe { &raw const s__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
-        k__ => ::core::result::Result::Err(::std::format!("invalid discriminant {k__} for logos_chat_Shutdown_response_t")),
-    }
-}
-
-#[rustfmt::skip]
-unsafe fn c_out_logos_chat_Shutdown_response_t<'v>(a__: &mut sdk__::arena::CallArena, f__: &mut sdk__::convert::OutFrame<'v>) -> ::core::result::Result<::core::option::Option<sdk__::convert::OutFrame<'v>>, ::std::string::String> {
-    sdk__::convert::depth_check(f__.depth)?;
-    if f__.pc == 1 { return ::core::result::Result::Ok(::core::option::Option::None); }
-    f__.pc = 1;
-    let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Shutdown_response_t>() };
-    let arm__ = sdk__::schema::select_arm(<t__::chat::ShutdownResponse as sdk__::typed::Typed>::schema(), f__.v).ok_or_else(|| ::std::string::String::from("no matching choice arm"))?;
-    match arm__ {
-        0 => { d__.kind = 0; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Shutdown_response_AR_Map_t, f__.v, (unsafe { &raw mut d__.value.arm_Map }).cast(), f__.depth + 1))) }
-        1 => { d__.kind = 1; ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Shutdown_response_AR_Map_failure_t, f__.v, (unsafe { &raw mut d__.value.arm_Map_failure }).cast(), f__.depth + 1))) }
-        _ => ::core::result::Result::Err(::std::string::String::from("unexpected choice arm")),
-    }
-}
-
 /// Shared-mode runtime bridge for `logos_sdk::provider::SharedHooks<Runtime<M>>`.
 #[derive(Debug)]
 pub struct Runtime<M>(::core::marker::PhantomData<fn() -> M>);
@@ -1131,8 +1224,8 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                 sdk__::provider::encode_checked_response::<t__::chat::CreateConversationResponse>(&resp__, false)
             }
             "create_group_conversation" => {
-                let req__ = sdk__::provider::decode_request::<t__::chat::CreateGroupConversationRequest>(params, false)?;
-                let resp__ = instance.create_group_conversation(req__)?;
+                let req__ = sdk__::provider::decode_request::<t__::chat::CreateGroupConversationRequest>(params, true)?;
+                let resp__ = instance.create_group_conversation(sdk__::wipe::Sensitive::new(req__))?;
                 sdk__::provider::encode_checked_response::<t__::chat::CreateGroupConversationResponse>(&resp__, false)
             }
             "delete_conversation" => {
@@ -1160,25 +1253,25 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                 let resp__ = instance.get_log_path(req__)?;
                 sdk__::provider::encode_checked_response::<t__::chat::GetLogPathResponse>(&resp__, false)
             }
+            "get_message" => {
+                let req__ = sdk__::provider::decode_request::<t__::chat::GetMessageRequest>(params, false)?;
+                let resp__ = instance.get_message(req__)?;
+                sdk__::provider::encode_checked_response::<t__::chat::GetMessageResponse>(resp__.expose(), true)
+            }
             "get_messages" => {
                 let req__ = sdk__::provider::decode_request::<t__::chat::GetMessagesRequest>(params, false)?;
                 let resp__ = instance.get_messages(req__)?;
-                sdk__::provider::encode_checked_response::<t__::chat::GetMessagesResponse>(&resp__, false)
+                sdk__::provider::encode_checked_response::<t__::chat::GetMessagesResponse>(resp__.expose(), true)
             }
             "health" => {
                 let req__ = sdk__::provider::decode_request::<t__::chat::HealthRequest>(params, false)?;
                 let resp__ = instance.health(req__)?;
                 sdk__::provider::encode_checked_response::<t__::chat::HealthResponse>(&resp__, false)
             }
-            "init" => {
-                let req__ = sdk__::provider::decode_request::<t__::chat::InitRequest>(params, false)?;
-                let resp__ = instance.init(req__)?;
-                sdk__::provider::encode_checked_response::<t__::chat::InitResponse>(&resp__, false)
-            }
             "list_conversations" => {
                 let req__ = sdk__::provider::decode_request::<t__::chat::ListConversationsRequest>(params, false)?;
                 let resp__ = instance.list_conversations(req__)?;
-                sdk__::provider::encode_checked_response::<t__::chat::ListConversationsResponse>(&resp__, false)
+                sdk__::provider::encode_checked_response::<t__::chat::ListConversationsResponse>(resp__.expose(), true)
             }
             "list_group_members" => {
                 let req__ = sdk__::provider::decode_request::<t__::chat::ListGroupMembersRequest>(params, false)?;
@@ -1186,24 +1279,19 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                 sdk__::provider::encode_checked_response::<t__::chat::ListGroupMembersResponse>(&resp__, false)
             }
             "send_message" => {
-                let req__ = sdk__::provider::decode_request::<t__::chat::SendMessageRequest>(params, false)?;
-                let resp__ = instance.send_message(req__)?;
+                let req__ = sdk__::provider::decode_request::<t__::chat::SendMessageRequest>(params, true)?;
+                let resp__ = instance.send_message(sdk__::wipe::Sensitive::new(req__))?;
                 sdk__::provider::encode_checked_response::<t__::chat::SendMessageResponse>(&resp__, false)
             }
             "set_conversation_nickname" => {
-                let req__ = sdk__::provider::decode_request::<t__::chat::SetConversationNicknameRequest>(params, false)?;
-                let resp__ = instance.set_conversation_nickname(req__)?;
+                let req__ = sdk__::provider::decode_request::<t__::chat::SetConversationNicknameRequest>(params, true)?;
+                let resp__ = instance.set_conversation_nickname(sdk__::wipe::Sensitive::new(req__))?;
                 sdk__::provider::encode_checked_response::<t__::chat::SetConversationNicknameResponse>(&resp__, false)
             }
             "set_display_name" => {
                 let req__ = sdk__::provider::decode_request::<t__::chat::SetDisplayNameRequest>(params, false)?;
                 let resp__ = instance.set_display_name(req__)?;
                 sdk__::provider::encode_checked_response::<t__::chat::SetDisplayNameResponse>(&resp__, false)
-            }
-            "shutdown" => {
-                let req__ = sdk__::provider::decode_request::<t__::chat::ShutdownRequest>(params, false)?;
-                let resp__ = instance.shutdown(req__)?;
-                sdk__::provider::encode_checked_response::<t__::chat::ShutdownResponse>(&resp__, false)
             }
             "status" => {
                 let req__ = sdk__::provider::decode_request::<t__::chat::StatusRequest>(params, false)?;
@@ -1304,11 +1392,11 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(e__) => return sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__),
                 };
-                let req__ = match sdk__::provider::validate_request_value::<t__::chat::CreateGroupConversationRequest>(&mut req_val__, false) {
+                let req__ = match sdk__::provider::validate_request_value::<t__::chat::CreateGroupConversationRequest>(&mut req_val__, true) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
-                let resp__ = match instance.create_group_conversation(req__) {
+                let resp__ = match instance.create_group_conversation(sdk__::wipe::Sensitive::new(req__)) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
@@ -1520,13 +1608,51 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                 sdk__::diag::ok_result()
             }
             8 => {
-                let out_1__: *mut *mut t__::C::logos_chat_Message_t = unsafe { *params[1].cast::<*mut *mut t__::C::logos_chat_Message_t>() };
-                if out_1__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
-                let out_2__: *mut usize = unsafe { *params[2].cast::<*mut usize>() };
+                let out_2__: *mut t__::C::logos_chat_Get_message_response_t = unsafe { *params[2].cast::<*mut t__::C::logos_chat_Get_message_response_t>() };
                 if out_2__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
                 let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
-                    let mut entries__ = sdk__::convert::PartialMap::new(1);
+                    let mut entries__ = sdk__::convert::PartialMap::new(2);
                     let val__: t__::C::logos_tstr_size_1_256_t = unsafe { *params[0].cast::<t__::C::logos_tstr_size_1_256_t>() }; entries__.entry("convo_id", unsafe { sdk__::arena::in_text(val__)? });
+                    let val__: u64 = unsafe { *params[1].cast::<u64>() }; entries__.entry("seq", sdk__::cbor::Value::Uint(val__));
+                    ::core::result::Result::Ok(entries__.finish())
+                })();
+                let mut req_val__ = match req_res__ {
+                    ::core::result::Result::Ok(v__) => v__,
+                    ::core::result::Result::Err(e__) => return sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__),
+                };
+                let req__ = match sdk__::provider::validate_request_value::<t__::chat::GetMessageRequest>(&mut req_val__, false) {
+                    ::core::result::Result::Ok(v__) => v__,
+                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
+                };
+                let resp__ = match instance.get_message(req__) {
+                    ::core::result::Result::Ok(v__) => v__,
+                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
+                };
+                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::GetMessageResponse>(resp__.expose(), true) {
+                    ::core::result::Result::Ok(v__) => v__,
+                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
+                };
+                let mut arena__ = sdk__::arena::CallArena::new();
+                let mut loc_2__: t__::C::logos_chat_Get_message_response_t = unsafe { ::core::mem::zeroed() };
+                let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
+                    unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Get_message_response_t, &resp_val__, (&raw mut loc_2__).cast(), 0)) }
+                })(&mut arena__);
+                if true { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
+                if let ::core::result::Result::Err(e__) = out_res__ {
+                    return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
+                }
+                unsafe { *out_2__ = loc_2__; }
+                unsafe { *response_owner = arena__.into_owner(); }
+                sdk__::diag::ok_result()
+            }
+            9 => {
+                let out_5__: *mut t__::C::logos_chat_Get_messages_response_t = unsafe { *params[5].cast::<*mut t__::C::logos_chat_Get_messages_response_t>() };
+                if out_5__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
+                let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
+                    let mut entries__ = sdk__::convert::PartialMap::new(3);
+                    let pres__ = unsafe { *params[0].cast::<bool>() }; if pres__ { let val__: u64 = unsafe { *params[1].cast::<u64>() }; entries__.entry("before", sdk__::cbor::Value::Uint(val__)); }
+                    let val__: t__::C::logos_tstr_size_1_256_t = unsafe { *params[2].cast::<t__::C::logos_tstr_size_1_256_t>() }; entries__.entry("convo_id", unsafe { sdk__::arena::in_text(val__)? });
+                    let pres__ = unsafe { *params[3].cast::<bool>() }; if pres__ { let val__: u16 = unsafe { *params[4].cast::<u16>() }; entries__.entry("limit", sdk__::cbor::Value::Uint(u64::from(val__))); }
                     ::core::result::Result::Ok(entries__.finish())
                 })();
                 let mut req_val__ = match req_res__ {
@@ -1541,28 +1667,24 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
-                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::GetMessagesResponse>(&resp__, false) {
+                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::GetMessagesResponse>(resp__.expose(), true) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
                 let mut arena__ = sdk__::arena::CallArena::new();
-                let mut loc_1__: *mut t__::C::logos_chat_Message_t = unsafe { ::core::mem::zeroed() };
-                let mut loc_2__: usize = unsafe { ::core::mem::zeroed() };
+                let mut loc_5__: t__::C::logos_chat_Get_messages_response_t = unsafe { ::core::mem::zeroed() };
                 let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
-                    { let fv__ = resp_val__.get("messages").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        let xs__ = fv__.as_array().ok_or_else(|| ::std::string::String::from("expected list"))?; let buf__ = a__.list::<t__::C::logos_chat_Message_t>(xs__.len())?; for (i__, x__) in xs__.iter().enumerate() { unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Message_t, x__, buf__.add(i__).cast(), 2))? }; } loc_1__ = buf__; loc_2__ = xs__.len();
-                    }
-                    ::core::result::Result::Ok(())
+                    unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Get_messages_response_t, &resp_val__, (&raw mut loc_5__).cast(), 0)) }
                 })(&mut arena__);
-                if false { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
+                if true { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
                 if let ::core::result::Result::Err(e__) = out_res__ {
                     return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
                 }
-                unsafe { *out_1__ = loc_1__; } unsafe { *out_2__ = loc_2__; }
+                unsafe { *out_5__ = loc_5__; }
                 unsafe { *response_owner = arena__.into_owner(); }
                 sdk__::diag::ok_result()
             }
-            9 => {
+            10 => {
                 let out_0__: *mut bool = unsafe { *params[0].cast::<*mut bool>() };
                 if out_0__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
                 let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
@@ -1600,51 +1722,14 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                 unsafe { *response_owner = arena__.into_owner(); }
                 sdk__::diag::ok_result()
             }
-            10 => {
-                let out_4__: *mut t__::C::logos_chat_Init_response_t = unsafe { *params[4].cast::<*mut t__::C::logos_chat_Init_response_t>() };
+            11 => {
+                let out_4__: *mut t__::C::logos_chat_List_conversations_response_t = unsafe { *params[4].cast::<*mut t__::C::logos_chat_List_conversations_response_t>() };
                 if out_4__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
                 let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
                     let mut entries__ = sdk__::convert::PartialMap::new(2);
-                    let pres__ = unsafe { *params[0].cast::<bool>() }; if pres__ { let val__: t__::C::logos_tstr_size_0_128_t = unsafe { *params[1].cast::<t__::C::logos_tstr_size_0_128_t>() }; entries__.entry("delivery_preset", unsafe { sdk__::arena::in_text(val__)? }); }
-                    let pres__ = unsafe { *params[2].cast::<bool>() }; if pres__ { let val__: t__::C::logos_tstr_size_0_32_t = unsafe { *params[3].cast::<t__::C::logos_tstr_size_0_32_t>() }; entries__.entry("log_level", unsafe { sdk__::arena::in_text(val__)? }); }
+                    let pres__ = unsafe { *params[0].cast::<bool>() }; if pres__ { let val__: u64 = unsafe { *params[1].cast::<u64>() }; entries__.entry("after", sdk__::cbor::Value::Uint(val__)); }
+                    let pres__ = unsafe { *params[2].cast::<bool>() }; if pres__ { let val__: u16 = unsafe { *params[3].cast::<u16>() }; entries__.entry("limit", sdk__::cbor::Value::Uint(u64::from(val__))); }
                     ::core::result::Result::Ok(entries__.finish())
-                })();
-                let mut req_val__ = match req_res__ {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(e__) => return sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__),
-                };
-                let req__ = match sdk__::provider::validate_request_value::<t__::chat::InitRequest>(&mut req_val__, false) {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
-                };
-                let resp__ = match instance.init(req__) {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
-                };
-                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::InitResponse>(&resp__, false) {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
-                };
-                let mut arena__ = sdk__::arena::CallArena::new();
-                let mut loc_4__: t__::C::logos_chat_Init_response_t = unsafe { ::core::mem::zeroed() };
-                let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
-                    unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Init_response_t, &resp_val__, (&raw mut loc_4__).cast(), 0)) }
-                })(&mut arena__);
-                if false { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
-                if let ::core::result::Result::Err(e__) = out_res__ {
-                    return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
-                }
-                unsafe { *out_4__ = loc_4__; }
-                unsafe { *response_owner = arena__.into_owner(); }
-                sdk__::diag::ok_result()
-            }
-            11 => {
-                let out_0__: *mut *mut t__::C::logos_chat_Conversation_t = unsafe { *params[0].cast::<*mut *mut t__::C::logos_chat_Conversation_t>() };
-                if out_0__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
-                let out_1__: *mut usize = unsafe { *params[1].cast::<*mut usize>() };
-                if out_1__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
-                let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
-                    ::core::result::Result::Ok(sdk__::cbor::Value::Map(::std::vec::Vec::new()))
                 })();
                 let mut req_val__ = match req_res__ {
                     ::core::result::Result::Ok(v__) => v__,
@@ -1658,24 +1743,20 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
-                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::ListConversationsResponse>(&resp__, false) {
+                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::ListConversationsResponse>(resp__.expose(), true) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
                 let mut arena__ = sdk__::arena::CallArena::new();
-                let mut loc_0__: *mut t__::C::logos_chat_Conversation_t = unsafe { ::core::mem::zeroed() };
-                let mut loc_1__: usize = unsafe { ::core::mem::zeroed() };
+                let mut loc_4__: t__::C::logos_chat_List_conversations_response_t = unsafe { ::core::mem::zeroed() };
                 let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
-                    { let fv__ = resp_val__.get("conversations").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        let xs__ = fv__.as_array().ok_or_else(|| ::std::string::String::from("expected list"))?; let buf__ = a__.list::<t__::C::logos_chat_Conversation_t>(xs__.len())?; for (i__, x__) in xs__.iter().enumerate() { unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Conversation_t, x__, buf__.add(i__).cast(), 2))? }; } loc_0__ = buf__; loc_1__ = xs__.len();
-                    }
-                    ::core::result::Result::Ok(())
+                    unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_List_conversations_response_t, &resp_val__, (&raw mut loc_4__).cast(), 0)) }
                 })(&mut arena__);
-                if false { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
+                if true { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
                 if let ::core::result::Result::Err(e__) = out_res__ {
                     return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
                 }
-                unsafe { *out_0__ = loc_0__; } unsafe { *out_1__ = loc_1__; }
+                unsafe { *out_4__ = loc_4__; }
                 unsafe { *response_owner = arena__.into_owner(); }
                 sdk__::diag::ok_result()
             }
@@ -1735,11 +1816,11 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(e__) => return sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__),
                 };
-                let req__ = match sdk__::provider::validate_request_value::<t__::chat::SendMessageRequest>(&mut req_val__, false) {
+                let req__ = match sdk__::provider::validate_request_value::<t__::chat::SendMessageRequest>(&mut req_val__, true) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
-                let resp__ = match instance.send_message(req__) {
+                let resp__ = match instance.send_message(sdk__::wipe::Sensitive::new(req__)) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
@@ -1773,11 +1854,11 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(e__) => return sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__),
                 };
-                let req__ = match sdk__::provider::validate_request_value::<t__::chat::SetConversationNicknameRequest>(&mut req_val__, false) {
+                let req__ = match sdk__::provider::validate_request_value::<t__::chat::SetConversationNicknameRequest>(&mut req_val__, true) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
-                let resp__ = match instance.set_conversation_nickname(req__) {
+                let resp__ = match instance.set_conversation_nickname(sdk__::wipe::Sensitive::new(req__)) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
@@ -1836,41 +1917,6 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                 sdk__::diag::ok_result()
             }
             16 => {
-                let out_0__: *mut t__::C::logos_chat_Shutdown_response_t = unsafe { *params[0].cast::<*mut t__::C::logos_chat_Shutdown_response_t>() };
-                if out_0__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
-                let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
-                    ::core::result::Result::Ok(sdk__::cbor::Value::Map(::std::vec::Vec::new()))
-                })();
-                let mut req_val__ = match req_res__ {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(e__) => return sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__),
-                };
-                let req__ = match sdk__::provider::validate_request_value::<t__::chat::ShutdownRequest>(&mut req_val__, false) {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
-                };
-                let resp__ = match instance.shutdown(req__) {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
-                };
-                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::ShutdownResponse>(&resp__, false) {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
-                };
-                let mut arena__ = sdk__::arena::CallArena::new();
-                let mut loc_0__: t__::C::logos_chat_Shutdown_response_t = unsafe { ::core::mem::zeroed() };
-                let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
-                    unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Shutdown_response_t, &resp_val__, (&raw mut loc_0__).cast(), 0)) }
-                })(&mut arena__);
-                if false { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
-                if let ::core::result::Result::Err(e__) = out_res__ {
-                    return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
-                }
-                unsafe { *out_0__ = loc_0__; }
-                unsafe { *response_owner = arena__.into_owner(); }
-                sdk__::diag::ok_result()
-            }
-            17 => {
                 let out_0__: *mut bool = unsafe { *params[0].cast::<*mut bool>() };
                 if out_0__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
                 let out_1__: *mut t__::C::logos_chat_Delivery_state_t = unsafe { *params[1].cast::<*mut t__::C::logos_chat_Delivery_state_t>() };
@@ -1950,112 +1996,107 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
     fn destroy(&self) { self.0.destroy(); }
 
     fn dispatch_async(self: ::std::rc::Rc<Self>, method: ::std::string::String, params: ::std::vec::Vec<u8>, inv: sdk__::async_provider::Invocation) -> ::std::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<(::std::vec::Vec<u8>, bool), sdk__::failure::Failure>> + 'static>> {
+        let params = sdk__::wipe::Sensitive::new(params);
         ::std::boxed::Box::pin(async move {
             match method.as_str() {
                 "add_group_members" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::AddGroupMembersRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::AddGroupMembersRequest>(params.expose(), false)?;
                     let resp__ = M::add_group_members(::std::rc::Rc::clone(&self.0), inv, req__).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::AddGroupMembersResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
                 "create_conversation" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::CreateConversationRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::CreateConversationRequest>(params.expose(), false)?;
                     let resp__ = M::create_conversation(::std::rc::Rc::clone(&self.0), inv, req__).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::CreateConversationResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
                 "create_group_conversation" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::CreateGroupConversationRequest>(&params, false)?;
-                    let resp__ = M::create_group_conversation(::std::rc::Rc::clone(&self.0), inv, req__).await?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::CreateGroupConversationRequest>(params.expose(), true)?;
+                    let resp__ = M::create_group_conversation(::std::rc::Rc::clone(&self.0), inv, sdk__::wipe::Sensitive::new(req__)).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::CreateGroupConversationResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
                 "delete_conversation" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::DeleteConversationRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::DeleteConversationRequest>(params.expose(), false)?;
                     let resp__ = M::delete_conversation(::std::rc::Rc::clone(&self.0), inv, req__).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::DeleteConversationResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
                 "get_address" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::GetAddressRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::GetAddressRequest>(params.expose(), false)?;
                     let resp__ = M::get_address(::std::rc::Rc::clone(&self.0), inv, req__).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::GetAddressResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
                 "get_debug_data" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::GetDebugDataRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::GetDebugDataRequest>(params.expose(), false)?;
                     let resp__ = M::get_debug_data(::std::rc::Rc::clone(&self.0), inv, req__).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::GetDebugDataResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
                 "get_display_name" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::GetDisplayNameRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::GetDisplayNameRequest>(params.expose(), false)?;
                     let resp__ = M::get_display_name(::std::rc::Rc::clone(&self.0), inv, req__).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::GetDisplayNameResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
                 "get_log_path" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::GetLogPathRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::GetLogPathRequest>(params.expose(), false)?;
                     let resp__ = M::get_log_path(::std::rc::Rc::clone(&self.0), inv, req__).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::GetLogPathResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
+                "get_message" => {
+                    let req__ = sdk__::provider::decode_request::<t__::chat::GetMessageRequest>(params.expose(), false)?;
+                    let resp__ = M::get_message(::std::rc::Rc::clone(&self.0), inv, req__).await?;
+                    let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::GetMessageResponse>(resp__.expose(), true)?;
+                    ::core::result::Result::Ok((bytes__, true))
+                }
                 "get_messages" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::GetMessagesRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::GetMessagesRequest>(params.expose(), false)?;
                     let resp__ = M::get_messages(::std::rc::Rc::clone(&self.0), inv, req__).await?;
-                    let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::GetMessagesResponse>(&resp__, false)?;
-                    ::core::result::Result::Ok((bytes__, false))
+                    let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::GetMessagesResponse>(resp__.expose(), true)?;
+                    ::core::result::Result::Ok((bytes__, true))
                 }
                 "health" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::HealthRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::HealthRequest>(params.expose(), false)?;
                     let resp__ = M::health(::std::rc::Rc::clone(&self.0), inv, req__).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::HealthResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
-                "init" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::InitRequest>(&params, false)?;
-                    let resp__ = M::init(::std::rc::Rc::clone(&self.0), inv, req__).await?;
-                    let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::InitResponse>(&resp__, false)?;
-                    ::core::result::Result::Ok((bytes__, false))
-                }
                 "list_conversations" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::ListConversationsRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::ListConversationsRequest>(params.expose(), false)?;
                     let resp__ = M::list_conversations(::std::rc::Rc::clone(&self.0), inv, req__).await?;
-                    let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::ListConversationsResponse>(&resp__, false)?;
-                    ::core::result::Result::Ok((bytes__, false))
+                    let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::ListConversationsResponse>(resp__.expose(), true)?;
+                    ::core::result::Result::Ok((bytes__, true))
                 }
                 "list_group_members" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::ListGroupMembersRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::ListGroupMembersRequest>(params.expose(), false)?;
                     let resp__ = M::list_group_members(::std::rc::Rc::clone(&self.0), inv, req__).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::ListGroupMembersResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
                 "send_message" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::SendMessageRequest>(&params, false)?;
-                    let resp__ = M::send_message(::std::rc::Rc::clone(&self.0), inv, req__).await?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::SendMessageRequest>(params.expose(), true)?;
+                    let resp__ = M::send_message(::std::rc::Rc::clone(&self.0), inv, sdk__::wipe::Sensitive::new(req__)).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::SendMessageResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
                 "set_conversation_nickname" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::SetConversationNicknameRequest>(&params, false)?;
-                    let resp__ = M::set_conversation_nickname(::std::rc::Rc::clone(&self.0), inv, req__).await?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::SetConversationNicknameRequest>(params.expose(), true)?;
+                    let resp__ = M::set_conversation_nickname(::std::rc::Rc::clone(&self.0), inv, sdk__::wipe::Sensitive::new(req__)).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::SetConversationNicknameResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
                 "set_display_name" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::SetDisplayNameRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::SetDisplayNameRequest>(params.expose(), false)?;
                     let resp__ = M::set_display_name(::std::rc::Rc::clone(&self.0), inv, req__).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::SetDisplayNameResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
                 }
-                "shutdown" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::ShutdownRequest>(&params, false)?;
-                    let resp__ = M::shutdown(::std::rc::Rc::clone(&self.0), inv, req__).await?;
-                    let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::ShutdownResponse>(&resp__, false)?;
-                    ::core::result::Result::Ok((bytes__, false))
-                }
                 "status" => {
-                    let req__ = sdk__::provider::decode_request::<t__::chat::StatusRequest>(&params, false)?;
+                    let req__ = sdk__::provider::decode_request::<t__::chat::StatusRequest>(params.expose(), false)?;
                     let resp__ = M::status(::std::rc::Rc::clone(&self.0), inv, req__).await?;
                     let bytes__ = sdk__::provider::encode_checked_response::<t__::chat::StatusResponse>(&resp__, false)?;
                     ::core::result::Result::Ok((bytes__, false))
@@ -2169,12 +2210,13 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(e__) => return ::std::boxed::Box::pin(async move { sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__) }),
                 };
-                let req__ = match sdk__::provider::validate_request_value::<t__::chat::CreateGroupConversationRequest>(&mut req_val__, false) {
+                let req__ = match sdk__::provider::validate_request_value::<t__::chat::CreateGroupConversationRequest>(&mut req_val__, true) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return ::std::boxed::Box::pin(async move { sdk__::diag::failure_result(&f__) }),
                 };
                 let owner_addr__ = response_owner as usize;
                 let out_2_addr__ = out_2__ as usize;
+                let req__ = sdk__::wipe::Sensitive::new(req__);
                 let m__ = ::std::rc::Rc::clone(&self.0);
                 let live__ = inv.clone();
                 ::std::boxed::Box::pin(async move {
@@ -2427,13 +2469,58 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                 })
             }
             8 => {
-                let out_1__: *mut *mut t__::C::logos_chat_Message_t = unsafe { *params[1].cast::<*mut *mut t__::C::logos_chat_Message_t>() };
-                if out_1__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
-                let out_2__: *mut usize = unsafe { *params[2].cast::<*mut usize>() };
+                let out_2__: *mut t__::C::logos_chat_Get_message_response_t = unsafe { *params[2].cast::<*mut t__::C::logos_chat_Get_message_response_t>() };
                 if out_2__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
                 let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
-                    let mut entries__ = sdk__::convert::PartialMap::new(1);
+                    let mut entries__ = sdk__::convert::PartialMap::new(2);
                     let val__: t__::C::logos_tstr_size_1_256_t = unsafe { *params[0].cast::<t__::C::logos_tstr_size_1_256_t>() }; entries__.entry("convo_id", unsafe { sdk__::arena::in_text(val__)? });
+                    let val__: u64 = unsafe { *params[1].cast::<u64>() }; entries__.entry("seq", sdk__::cbor::Value::Uint(val__));
+                    ::core::result::Result::Ok(entries__.finish())
+                })();
+                let mut req_val__ = match req_res__ {
+                    ::core::result::Result::Ok(v__) => v__,
+                    ::core::result::Result::Err(e__) => return ::std::boxed::Box::pin(async move { sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__) }),
+                };
+                let req__ = match sdk__::provider::validate_request_value::<t__::chat::GetMessageRequest>(&mut req_val__, false) {
+                    ::core::result::Result::Ok(v__) => v__,
+                    ::core::result::Result::Err(f__) => return ::std::boxed::Box::pin(async move { sdk__::diag::failure_result(&f__) }),
+                };
+                let owner_addr__ = response_owner as usize;
+                let out_2_addr__ = out_2__ as usize;
+                let m__ = ::std::rc::Rc::clone(&self.0);
+                let live__ = inv.clone();
+                ::std::boxed::Box::pin(async move {
+                let resp__ = match M::get_message(m__, inv, req__).await {
+                    ::core::result::Result::Ok(v__) => v__,
+                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
+                };
+                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::GetMessageResponse>(resp__.expose(), true) {
+                    ::core::result::Result::Ok(v__) => v__,
+                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
+                };
+                let mut arena__ = sdk__::arena::CallArena::new();
+                let mut loc_2__: t__::C::logos_chat_Get_message_response_t = unsafe { ::core::mem::zeroed() };
+                let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
+                    unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Get_message_response_t, &resp_val__, (&raw mut loc_2__).cast(), 0)) }
+                })(&mut arena__);
+                if true { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
+                if let ::core::result::Result::Err(e__) = out_res__ {
+                    return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
+                }
+                if let ::core::result::Result::Err(f__) = live__.check_instance() { return sdk__::diag::failure_result(&f__); }
+                unsafe { *(out_2_addr__ as *mut t__::C::logos_chat_Get_message_response_t) = loc_2__; }
+                unsafe { *(owner_addr__ as *mut sdk__::abi::LogosResponseOwner) = arena__.into_owner(); }
+                sdk__::diag::ok_result()
+                })
+            }
+            9 => {
+                let out_5__: *mut t__::C::logos_chat_Get_messages_response_t = unsafe { *params[5].cast::<*mut t__::C::logos_chat_Get_messages_response_t>() };
+                if out_5__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
+                let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
+                    let mut entries__ = sdk__::convert::PartialMap::new(3);
+                    let pres__ = unsafe { *params[0].cast::<bool>() }; if pres__ { let val__: u64 = unsafe { *params[1].cast::<u64>() }; entries__.entry("before", sdk__::cbor::Value::Uint(val__)); }
+                    let val__: t__::C::logos_tstr_size_1_256_t = unsafe { *params[2].cast::<t__::C::logos_tstr_size_1_256_t>() }; entries__.entry("convo_id", unsafe { sdk__::arena::in_text(val__)? });
+                    let pres__ = unsafe { *params[3].cast::<bool>() }; if pres__ { let val__: u16 = unsafe { *params[4].cast::<u16>() }; entries__.entry("limit", sdk__::cbor::Value::Uint(u64::from(val__))); }
                     ::core::result::Result::Ok(entries__.finish())
                 })();
                 let mut req_val__ = match req_res__ {
@@ -2445,8 +2532,7 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                     ::core::result::Result::Err(f__) => return ::std::boxed::Box::pin(async move { sdk__::diag::failure_result(&f__) }),
                 };
                 let owner_addr__ = response_owner as usize;
-                let out_1_addr__ = out_1__ as usize;
-                let out_2_addr__ = out_2__ as usize;
+                let out_5_addr__ = out_5__ as usize;
                 let m__ = ::std::rc::Rc::clone(&self.0);
                 let live__ = inv.clone();
                 ::std::boxed::Box::pin(async move {
@@ -2454,30 +2540,26 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
-                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::GetMessagesResponse>(&resp__, false) {
+                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::GetMessagesResponse>(resp__.expose(), true) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
                 let mut arena__ = sdk__::arena::CallArena::new();
-                let mut loc_1__: *mut t__::C::logos_chat_Message_t = unsafe { ::core::mem::zeroed() };
-                let mut loc_2__: usize = unsafe { ::core::mem::zeroed() };
+                let mut loc_5__: t__::C::logos_chat_Get_messages_response_t = unsafe { ::core::mem::zeroed() };
                 let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
-                    { let fv__ = resp_val__.get("messages").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        let xs__ = fv__.as_array().ok_or_else(|| ::std::string::String::from("expected list"))?; let buf__ = a__.list::<t__::C::logos_chat_Message_t>(xs__.len())?; for (i__, x__) in xs__.iter().enumerate() { unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Message_t, x__, buf__.add(i__).cast(), 2))? }; } loc_1__ = buf__; loc_2__ = xs__.len();
-                    }
-                    ::core::result::Result::Ok(())
+                    unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Get_messages_response_t, &resp_val__, (&raw mut loc_5__).cast(), 0)) }
                 })(&mut arena__);
-                if false { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
+                if true { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
                 if let ::core::result::Result::Err(e__) = out_res__ {
                     return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
                 }
                 if let ::core::result::Result::Err(f__) = live__.check_instance() { return sdk__::diag::failure_result(&f__); }
-                unsafe { *(out_1_addr__ as *mut *mut t__::C::logos_chat_Message_t) = loc_1__; } unsafe { *(out_2_addr__ as *mut usize) = loc_2__; }
+                unsafe { *(out_5_addr__ as *mut t__::C::logos_chat_Get_messages_response_t) = loc_5__; }
                 unsafe { *(owner_addr__ as *mut sdk__::abi::LogosResponseOwner) = arena__.into_owner(); }
                 sdk__::diag::ok_result()
                 })
             }
-            9 => {
+            10 => {
                 let out_0__: *mut bool = unsafe { *params[0].cast::<*mut bool>() };
                 if out_0__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
                 let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
@@ -2522,58 +2604,14 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                 sdk__::diag::ok_result()
                 })
             }
-            10 => {
-                let out_4__: *mut t__::C::logos_chat_Init_response_t = unsafe { *params[4].cast::<*mut t__::C::logos_chat_Init_response_t>() };
+            11 => {
+                let out_4__: *mut t__::C::logos_chat_List_conversations_response_t = unsafe { *params[4].cast::<*mut t__::C::logos_chat_List_conversations_response_t>() };
                 if out_4__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
                 let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
                     let mut entries__ = sdk__::convert::PartialMap::new(2);
-                    let pres__ = unsafe { *params[0].cast::<bool>() }; if pres__ { let val__: t__::C::logos_tstr_size_0_128_t = unsafe { *params[1].cast::<t__::C::logos_tstr_size_0_128_t>() }; entries__.entry("delivery_preset", unsafe { sdk__::arena::in_text(val__)? }); }
-                    let pres__ = unsafe { *params[2].cast::<bool>() }; if pres__ { let val__: t__::C::logos_tstr_size_0_32_t = unsafe { *params[3].cast::<t__::C::logos_tstr_size_0_32_t>() }; entries__.entry("log_level", unsafe { sdk__::arena::in_text(val__)? }); }
+                    let pres__ = unsafe { *params[0].cast::<bool>() }; if pres__ { let val__: u64 = unsafe { *params[1].cast::<u64>() }; entries__.entry("after", sdk__::cbor::Value::Uint(val__)); }
+                    let pres__ = unsafe { *params[2].cast::<bool>() }; if pres__ { let val__: u16 = unsafe { *params[3].cast::<u16>() }; entries__.entry("limit", sdk__::cbor::Value::Uint(u64::from(val__))); }
                     ::core::result::Result::Ok(entries__.finish())
-                })();
-                let mut req_val__ = match req_res__ {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(e__) => return ::std::boxed::Box::pin(async move { sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__) }),
-                };
-                let req__ = match sdk__::provider::validate_request_value::<t__::chat::InitRequest>(&mut req_val__, false) {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return ::std::boxed::Box::pin(async move { sdk__::diag::failure_result(&f__) }),
-                };
-                let owner_addr__ = response_owner as usize;
-                let out_4_addr__ = out_4__ as usize;
-                let m__ = ::std::rc::Rc::clone(&self.0);
-                let live__ = inv.clone();
-                ::std::boxed::Box::pin(async move {
-                let resp__ = match M::init(m__, inv, req__).await {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
-                };
-                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::InitResponse>(&resp__, false) {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
-                };
-                let mut arena__ = sdk__::arena::CallArena::new();
-                let mut loc_4__: t__::C::logos_chat_Init_response_t = unsafe { ::core::mem::zeroed() };
-                let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
-                    unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Init_response_t, &resp_val__, (&raw mut loc_4__).cast(), 0)) }
-                })(&mut arena__);
-                if false { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
-                if let ::core::result::Result::Err(e__) = out_res__ {
-                    return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
-                }
-                if let ::core::result::Result::Err(f__) = live__.check_instance() { return sdk__::diag::failure_result(&f__); }
-                unsafe { *(out_4_addr__ as *mut t__::C::logos_chat_Init_response_t) = loc_4__; }
-                unsafe { *(owner_addr__ as *mut sdk__::abi::LogosResponseOwner) = arena__.into_owner(); }
-                sdk__::diag::ok_result()
-                })
-            }
-            11 => {
-                let out_0__: *mut *mut t__::C::logos_chat_Conversation_t = unsafe { *params[0].cast::<*mut *mut t__::C::logos_chat_Conversation_t>() };
-                if out_0__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
-                let out_1__: *mut usize = unsafe { *params[1].cast::<*mut usize>() };
-                if out_1__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
-                let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
-                    ::core::result::Result::Ok(sdk__::cbor::Value::Map(::std::vec::Vec::new()))
                 })();
                 let mut req_val__ = match req_res__ {
                     ::core::result::Result::Ok(v__) => v__,
@@ -2584,8 +2622,7 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                     ::core::result::Result::Err(f__) => return ::std::boxed::Box::pin(async move { sdk__::diag::failure_result(&f__) }),
                 };
                 let owner_addr__ = response_owner as usize;
-                let out_0_addr__ = out_0__ as usize;
-                let out_1_addr__ = out_1__ as usize;
+                let out_4_addr__ = out_4__ as usize;
                 let m__ = ::std::rc::Rc::clone(&self.0);
                 let live__ = inv.clone();
                 ::std::boxed::Box::pin(async move {
@@ -2593,25 +2630,21 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
-                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::ListConversationsResponse>(&resp__, false) {
+                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::ListConversationsResponse>(resp__.expose(), true) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
                 let mut arena__ = sdk__::arena::CallArena::new();
-                let mut loc_0__: *mut t__::C::logos_chat_Conversation_t = unsafe { ::core::mem::zeroed() };
-                let mut loc_1__: usize = unsafe { ::core::mem::zeroed() };
+                let mut loc_4__: t__::C::logos_chat_List_conversations_response_t = unsafe { ::core::mem::zeroed() };
                 let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
-                    { let fv__ = resp_val__.get("conversations").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        let xs__ = fv__.as_array().ok_or_else(|| ::std::string::String::from("expected list"))?; let buf__ = a__.list::<t__::C::logos_chat_Conversation_t>(xs__.len())?; for (i__, x__) in xs__.iter().enumerate() { unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Conversation_t, x__, buf__.add(i__).cast(), 2))? }; } loc_0__ = buf__; loc_1__ = xs__.len();
-                    }
-                    ::core::result::Result::Ok(())
+                    unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_List_conversations_response_t, &resp_val__, (&raw mut loc_4__).cast(), 0)) }
                 })(&mut arena__);
-                if false { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
+                if true { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
                 if let ::core::result::Result::Err(e__) = out_res__ {
                     return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
                 }
                 if let ::core::result::Result::Err(f__) = live__.check_instance() { return sdk__::diag::failure_result(&f__); }
-                unsafe { *(out_0_addr__ as *mut *mut t__::C::logos_chat_Conversation_t) = loc_0__; } unsafe { *(out_1_addr__ as *mut usize) = loc_1__; }
+                unsafe { *(out_4_addr__ as *mut t__::C::logos_chat_List_conversations_response_t) = loc_4__; }
                 unsafe { *(owner_addr__ as *mut sdk__::abi::LogosResponseOwner) = arena__.into_owner(); }
                 sdk__::diag::ok_result()
                 })
@@ -2680,12 +2713,13 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(e__) => return ::std::boxed::Box::pin(async move { sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__) }),
                 };
-                let req__ = match sdk__::provider::validate_request_value::<t__::chat::SendMessageRequest>(&mut req_val__, false) {
+                let req__ = match sdk__::provider::validate_request_value::<t__::chat::SendMessageRequest>(&mut req_val__, true) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return ::std::boxed::Box::pin(async move { sdk__::diag::failure_result(&f__) }),
                 };
                 let owner_addr__ = response_owner as usize;
                 let out_2_addr__ = out_2__ as usize;
+                let req__ = sdk__::wipe::Sensitive::new(req__);
                 let m__ = ::std::rc::Rc::clone(&self.0);
                 let live__ = inv.clone();
                 ::std::boxed::Box::pin(async move {
@@ -2725,12 +2759,13 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(e__) => return ::std::boxed::Box::pin(async move { sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__) }),
                 };
-                let req__ = match sdk__::provider::validate_request_value::<t__::chat::SetConversationNicknameRequest>(&mut req_val__, false) {
+                let req__ = match sdk__::provider::validate_request_value::<t__::chat::SetConversationNicknameRequest>(&mut req_val__, true) {
                     ::core::result::Result::Ok(v__) => v__,
                     ::core::result::Result::Err(f__) => return ::std::boxed::Box::pin(async move { sdk__::diag::failure_result(&f__) }),
                 };
                 let owner_addr__ = response_owner as usize;
                 let out_2_addr__ = out_2__ as usize;
+                let req__ = sdk__::wipe::Sensitive::new(req__);
                 let m__ = ::std::rc::Rc::clone(&self.0);
                 let live__ = inv.clone();
                 ::std::boxed::Box::pin(async move {
@@ -2802,48 +2837,6 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                 })
             }
             16 => {
-                let out_0__: *mut t__::C::logos_chat_Shutdown_response_t = unsafe { *params[0].cast::<*mut t__::C::logos_chat_Shutdown_response_t>() };
-                if out_0__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
-                let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
-                    ::core::result::Result::Ok(sdk__::cbor::Value::Map(::std::vec::Vec::new()))
-                })();
-                let mut req_val__ = match req_res__ {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(e__) => return ::std::boxed::Box::pin(async move { sdk__::diag::fail(sdk__::failure::ErrorCode::InvalidParams, &e__) }),
-                };
-                let req__ = match sdk__::provider::validate_request_value::<t__::chat::ShutdownRequest>(&mut req_val__, false) {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return ::std::boxed::Box::pin(async move { sdk__::diag::failure_result(&f__) }),
-                };
-                let owner_addr__ = response_owner as usize;
-                let out_0_addr__ = out_0__ as usize;
-                let m__ = ::std::rc::Rc::clone(&self.0);
-                let live__ = inv.clone();
-                ::std::boxed::Box::pin(async move {
-                let resp__ = match M::shutdown(m__, inv, req__).await {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
-                };
-                let mut resp_val__ = match sdk__::provider::response_to_checked_value::<t__::chat::ShutdownResponse>(&resp__, false) {
-                    ::core::result::Result::Ok(v__) => v__,
-                    ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
-                };
-                let mut arena__ = sdk__::arena::CallArena::new();
-                let mut loc_0__: t__::C::logos_chat_Shutdown_response_t = unsafe { ::core::mem::zeroed() };
-                let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
-                    unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Shutdown_response_t, &resp_val__, (&raw mut loc_0__).cast(), 0)) }
-                })(&mut arena__);
-                if false { sdk__::wipe::Wipe::wipe(&mut resp_val__); }
-                if let ::core::result::Result::Err(e__) = out_res__ {
-                    return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
-                }
-                if let ::core::result::Result::Err(f__) = live__.check_instance() { return sdk__::diag::failure_result(&f__); }
-                unsafe { *(out_0_addr__ as *mut t__::C::logos_chat_Shutdown_response_t) = loc_0__; }
-                unsafe { *(owner_addr__ as *mut sdk__::abi::LogosResponseOwner) = arena__.into_owner(); }
-                sdk__::diag::ok_result()
-                })
-            }
-            17 => {
                 let out_0__: *mut bool = unsafe { *params[0].cast::<*mut bool>() };
                 if out_0__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
                 let out_1__: *mut t__::C::logos_chat_Delivery_state_t = unsafe { *params[1].cast::<*mut t__::C::logos_chat_Delivery_state_t>() };
