@@ -4,9 +4,12 @@
 ; There is no auto_init: _init always starts chat [G1035]. A value that does not
 ; check fails _init [IMPL]: a log_level other than error, warn, info, debug or
 ; trace, or a contact_registry_url that is not an http or https URL.
+;
+; There is no delivery network here [G1035; Fable, network addendum]: chat
+; uses the deployment's delivery_module, whose own configuration sets the
+; network.
 
 chat.configuration = {
-  ? delivery_preset: tstr .size (1..128),
   ? contact_registry_url: tstr .size (1..512),
   ? log_level: tstr .size (1..32),
 }

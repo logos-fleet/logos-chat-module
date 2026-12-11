@@ -264,7 +264,6 @@ chat.status_response = {
   total_conversations: uint64,
   delivery_state: chat.delivery_state,
   detail: tstr .size (0..1024),
-  delivery_adopted: bool,
 }
 
 ; -- events --
@@ -318,7 +317,6 @@ chat.conversation_deleted_event = {
 chat.delivery_state_changed_event = {
   delivery_state: chat.delivery_state,
   detail: tstr .size (0..1024),
-  delivery_adopted: bool,
 }
 
 chat.display_name_changed_event = {

@@ -563,10 +563,9 @@ unsafe fn c_in_logos_chat_Delivery_state_changed_event_t(f__: &mut sdk__::conver
     sdk__::convert::depth_check(f__.depth)?;
     let s__ = unsafe { &*f__.src.cast::<t__::C::logos_chat_Delivery_state_changed_event_t>() };
     loop { match f__.pc {
-        0 => { f__.entries.push((sdk__::cbor::Value::text("delivery_adopted"), sdk__::cbor::Value::Bool(s__.delivery_adopted))); f__.pc = 1; }
-        1 => { f__.pc = 2; return ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Delivery_state_t, (&raw const s__.delivery_state).cast(), f__.depth + 1))); }
-        2 => { f__.entries.push((sdk__::cbor::Value::text("delivery_state"), inc__.take().unwrap())); f__.pc = 3; }
-        3 => { f__.entries.push((sdk__::cbor::Value::text("detail"), unsafe { sdk__::arena::in_text(s__.detail)? })); f__.pc = 4; }
+        0 => { f__.pc = 1; return ::core::result::Result::Ok(sdk__::convert::InAction::Push(sdk__::convert::InFrame::new(c_in_logos_chat_Delivery_state_t, (&raw const s__.delivery_state).cast(), f__.depth + 1))); }
+        1 => { f__.entries.push((sdk__::cbor::Value::text("delivery_state"), inc__.take().unwrap())); f__.pc = 2; }
+        2 => { f__.entries.push((sdk__::cbor::Value::text("detail"), unsafe { sdk__::arena::in_text(s__.detail)? })); f__.pc = 3; }
         _ => return ::core::result::Result::Ok(sdk__::convert::InAction::Done(sdk__::cbor::Value::Map(::core::mem::take(&mut f__.entries)))),
     } }
 }
@@ -576,9 +575,8 @@ unsafe fn c_out_logos_chat_Delivery_state_changed_event_t<'v>(a__: &mut sdk__::a
     sdk__::convert::depth_check(f__.depth)?;
     let d__ = unsafe { &mut *f__.dst.cast::<t__::C::logos_chat_Delivery_state_changed_event_t>() };
     loop { match f__.pc {
-        0 => { let fv__ = f__.v.get("delivery_adopted").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.delivery_adopted = sdk__::convert::out_bool(fv__)?; f__.pc = 1; }
-        1 => { let fv__ = f__.v.get("delivery_state").ok_or_else(|| ::std::string::String::from("missing field"))?; f__.pc = 2; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Delivery_state_t, fv__, (&raw mut d__.delivery_state).cast(), f__.depth + 1))); }
-        2 => { let fv__ = f__.v.get("detail").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.detail = sdk__::convert::out_text(a__, fv__)?; f__.pc = 3; }
+        0 => { let fv__ = f__.v.get("delivery_state").ok_or_else(|| ::std::string::String::from("missing field"))?; f__.pc = 1; return ::core::result::Result::Ok(::core::option::Option::Some(sdk__::convert::OutFrame::new(c_out_logos_chat_Delivery_state_t, fv__, (&raw mut d__.delivery_state).cast(), f__.depth + 1))); }
+        1 => { let fv__ = f__.v.get("detail").ok_or_else(|| ::std::string::String::from("missing field"))?; d__.detail = sdk__::convert::out_text(a__, fv__)?; f__.pc = 2; }
         _ => return ::core::result::Result::Ok(::core::option::Option::None),
     } }
 }
@@ -1917,14 +1915,12 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                 sdk__::diag::ok_result()
             }
             16 => {
-                let out_0__: *mut bool = unsafe { *params[0].cast::<*mut bool>() };
+                let out_0__: *mut t__::C::logos_chat_Delivery_state_t = unsafe { *params[0].cast::<*mut t__::C::logos_chat_Delivery_state_t>() };
                 if out_0__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
-                let out_1__: *mut t__::C::logos_chat_Delivery_state_t = unsafe { *params[1].cast::<*mut t__::C::logos_chat_Delivery_state_t>() };
+                let out_1__: *mut t__::C::logos_tstr_size_0_1024_t = unsafe { *params[1].cast::<*mut t__::C::logos_tstr_size_0_1024_t>() };
                 if out_1__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
-                let out_2__: *mut t__::C::logos_tstr_size_0_1024_t = unsafe { *params[2].cast::<*mut t__::C::logos_tstr_size_0_1024_t>() };
+                let out_2__: *mut u64 = unsafe { *params[2].cast::<*mut u64>() };
                 if out_2__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
-                let out_3__: *mut u64 = unsafe { *params[3].cast::<*mut u64>() };
-                if out_3__.is_null() { return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter"); }
                 let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
                     ::core::result::Result::Ok(sdk__::cbor::Value::Map(::std::vec::Vec::new()))
                 })();
@@ -1945,22 +1941,18 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
                 let mut arena__ = sdk__::arena::CallArena::new();
-                let mut loc_0__: bool = unsafe { ::core::mem::zeroed() };
-                let mut loc_1__: t__::C::logos_chat_Delivery_state_t = unsafe { ::core::mem::zeroed() };
-                let mut loc_2__: t__::C::logos_tstr_size_0_1024_t = unsafe { ::core::mem::zeroed() };
-                let mut loc_3__: u64 = unsafe { ::core::mem::zeroed() };
+                let mut loc_0__: t__::C::logos_chat_Delivery_state_t = unsafe { ::core::mem::zeroed() };
+                let mut loc_1__: t__::C::logos_tstr_size_0_1024_t = unsafe { ::core::mem::zeroed() };
+                let mut loc_2__: u64 = unsafe { ::core::mem::zeroed() };
                 let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
-                    { let fv__ = resp_val__.get("delivery_adopted").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        loc_0__ = sdk__::convert::out_bool(fv__)?;
-                    }
                     { let fv__ = resp_val__.get("delivery_state").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Delivery_state_t, fv__, (&raw mut loc_1__).cast(), 1))? };
+                        unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Delivery_state_t, fv__, (&raw mut loc_0__).cast(), 1))? };
                     }
                     { let fv__ = resp_val__.get("detail").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        loc_2__ = sdk__::convert::out_text(a__, fv__)?;
+                        loc_1__ = sdk__::convert::out_text(a__, fv__)?;
                     }
                     { let fv__ = resp_val__.get("total_conversations").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        loc_3__ = sdk__::convert::out_u64(fv__)?;
+                        loc_2__ = sdk__::convert::out_u64(fv__)?;
                     }
                     ::core::result::Result::Ok(())
                 })(&mut arena__);
@@ -1968,7 +1960,7 @@ impl<M: Provider> sdk__::provider::SharedRuntime for Runtime<M> {
                 if let ::core::result::Result::Err(e__) = out_res__ {
                     return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
                 }
-                unsafe { *out_0__ = loc_0__; } unsafe { *out_1__ = loc_1__; } unsafe { *out_2__ = loc_2__; } unsafe { *out_3__ = loc_3__; }
+                unsafe { *out_0__ = loc_0__; } unsafe { *out_1__ = loc_1__; } unsafe { *out_2__ = loc_2__; }
                 unsafe { *response_owner = arena__.into_owner(); }
                 sdk__::diag::ok_result()
             }
@@ -2837,14 +2829,12 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                 })
             }
             16 => {
-                let out_0__: *mut bool = unsafe { *params[0].cast::<*mut bool>() };
+                let out_0__: *mut t__::C::logos_chat_Delivery_state_t = unsafe { *params[0].cast::<*mut t__::C::logos_chat_Delivery_state_t>() };
                 if out_0__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
-                let out_1__: *mut t__::C::logos_chat_Delivery_state_t = unsafe { *params[1].cast::<*mut t__::C::logos_chat_Delivery_state_t>() };
+                let out_1__: *mut t__::C::logos_tstr_size_0_1024_t = unsafe { *params[1].cast::<*mut t__::C::logos_tstr_size_0_1024_t>() };
                 if out_1__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
-                let out_2__: *mut t__::C::logos_tstr_size_0_1024_t = unsafe { *params[2].cast::<*mut t__::C::logos_tstr_size_0_1024_t>() };
+                let out_2__: *mut u64 = unsafe { *params[2].cast::<*mut u64>() };
                 if out_2__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
-                let out_3__: *mut u64 = unsafe { *params[3].cast::<*mut u64>() };
-                if out_3__.is_null() { return ::std::boxed::Box::pin(async { sdk__::diag::fail(sdk__::failure::ErrorCode::Module, "null output parameter") }); }
                 let req_res__: ::core::result::Result<sdk__::cbor::Value, ::std::string::String> = (|| -> ::core::result::Result<sdk__::cbor::Value, ::std::string::String> {
                     ::core::result::Result::Ok(sdk__::cbor::Value::Map(::std::vec::Vec::new()))
                 })();
@@ -2860,7 +2850,6 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                 let out_0_addr__ = out_0__ as usize;
                 let out_1_addr__ = out_1__ as usize;
                 let out_2_addr__ = out_2__ as usize;
-                let out_3_addr__ = out_3__ as usize;
                 let m__ = ::std::rc::Rc::clone(&self.0);
                 let live__ = inv.clone();
                 ::std::boxed::Box::pin(async move {
@@ -2873,22 +2862,18 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                     ::core::result::Result::Err(f__) => return sdk__::diag::failure_result(&f__),
                 };
                 let mut arena__ = sdk__::arena::CallArena::new();
-                let mut loc_0__: bool = unsafe { ::core::mem::zeroed() };
-                let mut loc_1__: t__::C::logos_chat_Delivery_state_t = unsafe { ::core::mem::zeroed() };
-                let mut loc_2__: t__::C::logos_tstr_size_0_1024_t = unsafe { ::core::mem::zeroed() };
-                let mut loc_3__: u64 = unsafe { ::core::mem::zeroed() };
+                let mut loc_0__: t__::C::logos_chat_Delivery_state_t = unsafe { ::core::mem::zeroed() };
+                let mut loc_1__: t__::C::logos_tstr_size_0_1024_t = unsafe { ::core::mem::zeroed() };
+                let mut loc_2__: u64 = unsafe { ::core::mem::zeroed() };
                 let out_res__: ::core::result::Result<(), ::std::string::String> = (|a__: &mut sdk__::arena::CallArena| -> ::core::result::Result<(), ::std::string::String> {
-                    { let fv__ = resp_val__.get("delivery_adopted").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        loc_0__ = sdk__::convert::out_bool(fv__)?;
-                    }
                     { let fv__ = resp_val__.get("delivery_state").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Delivery_state_t, fv__, (&raw mut loc_1__).cast(), 1))? };
+                        unsafe { sdk__::convert::run_out(a__, sdk__::convert::OutFrame::new(c_out_logos_chat_Delivery_state_t, fv__, (&raw mut loc_0__).cast(), 1))? };
                     }
                     { let fv__ = resp_val__.get("detail").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        loc_2__ = sdk__::convert::out_text(a__, fv__)?;
+                        loc_1__ = sdk__::convert::out_text(a__, fv__)?;
                     }
                     { let fv__ = resp_val__.get("total_conversations").ok_or_else(|| ::std::string::String::from("missing response field"))?;
-                        loc_3__ = sdk__::convert::out_u64(fv__)?;
+                        loc_2__ = sdk__::convert::out_u64(fv__)?;
                     }
                     ::core::result::Result::Ok(())
                 })(&mut arena__);
@@ -2897,7 +2882,7 @@ impl<M: ConfinedProvider> sdk__::async_provider::ConfinedRuntime for ConfinedRun
                     return sdk__::diag::fail(sdk__::failure::ErrorCode::Module, &e__);
                 }
                 if let ::core::result::Result::Err(f__) = live__.check_instance() { return sdk__::diag::failure_result(&f__); }
-                unsafe { *(out_0_addr__ as *mut bool) = loc_0__; } unsafe { *(out_1_addr__ as *mut t__::C::logos_chat_Delivery_state_t) = loc_1__; } unsafe { *(out_2_addr__ as *mut t__::C::logos_tstr_size_0_1024_t) = loc_2__; } unsafe { *(out_3_addr__ as *mut u64) = loc_3__; }
+                unsafe { *(out_0_addr__ as *mut t__::C::logos_chat_Delivery_state_t) = loc_0__; } unsafe { *(out_1_addr__ as *mut t__::C::logos_tstr_size_0_1024_t) = loc_1__; } unsafe { *(out_2_addr__ as *mut u64) = loc_2__; }
                 unsafe { *(owner_addr__ as *mut sdk__::abi::LogosResponseOwner) = arena__.into_owner(); }
                 sdk__::diag::ok_result()
                 })

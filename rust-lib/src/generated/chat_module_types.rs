@@ -228,13 +228,12 @@ impl sdk__::typed::Typed for DeliveryState { fn schema() -> &'static sdk__::sche
 pub static S__DeliveryState: sdk__::schema::Node = sdk__::schema::Node::Choice(&I__64, &P__71);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeliveryStateChangedEvent {
-    pub delivery_adopted: bool,
     pub delivery_state: DeliveryState,
     pub detail: sdk__::typed::BoundedText<0, 1024>,
 }
-impl sdk__::typed::Encode for DeliveryStateChangedEvent { fn encode(&self, s__: &mut dyn sdk__::cbor::Sink) { sdk__::cbor::write_map_head(s__, 3usize); sdk__::cbor::write_text(s__, "detail"); sdk__::cbor::write_text(s__, (&self.detail).as_str()); sdk__::cbor::write_text(s__, "delivery_state"); sdk__::typed::Encode::encode(&self.delivery_state, s__); sdk__::cbor::write_text(s__, "delivery_adopted"); sdk__::cbor::write_bool(s__, *(&self.delivery_adopted));  } }
-impl sdk__::typed::FromValid for DeliveryStateChangedEvent { fn from_valid(v__: &sdk__::cbor::Value) -> ::core::option::Option<Self> { ::core::option::Option::Some(Self { delivery_adopted: (v__.get("delivery_adopted")?).as_bool()?, delivery_state: <DeliveryState as sdk__::typed::FromValid>::from_valid(v__.get("delivery_state")?)?, detail: <sdk__::typed::BoundedText<0, 1024>>::new((v__.get("detail")?).as_str()?).ok()?, }) } }
-impl sdk__::wipe::Wipe for DeliveryStateChangedEvent { fn wipe(&mut self) { sdk__::wipe::Wipe::wipe(&mut self.delivery_adopted); sdk__::wipe::Wipe::wipe(&mut self.delivery_state); sdk__::wipe::Wipe::wipe(&mut self.detail); } }
+impl sdk__::typed::Encode for DeliveryStateChangedEvent { fn encode(&self, s__: &mut dyn sdk__::cbor::Sink) { sdk__::cbor::write_map_head(s__, 2usize); sdk__::cbor::write_text(s__, "detail"); sdk__::cbor::write_text(s__, (&self.detail).as_str()); sdk__::cbor::write_text(s__, "delivery_state"); sdk__::typed::Encode::encode(&self.delivery_state, s__);  } }
+impl sdk__::typed::FromValid for DeliveryStateChangedEvent { fn from_valid(v__: &sdk__::cbor::Value) -> ::core::option::Option<Self> { ::core::option::Option::Some(Self { delivery_state: <DeliveryState as sdk__::typed::FromValid>::from_valid(v__.get("delivery_state")?)?, detail: <sdk__::typed::BoundedText<0, 1024>>::new((v__.get("detail")?).as_str()?).ok()?, }) } }
+impl sdk__::wipe::Wipe for DeliveryStateChangedEvent { fn wipe(&mut self) { sdk__::wipe::Wipe::wipe(&mut self.delivery_state); sdk__::wipe::Wipe::wipe(&mut self.detail); } }
 impl sdk__::typed::Typed for DeliveryStateChangedEvent { fn schema() -> &'static sdk__::schema::Node { &S__DeliveryStateChangedEvent } }
 impl sdk__::provider::Event for DeliveryStateChangedEvent { const EVENT_ID: &'static ::core::ffi::CStr = c"chat.delivery_state_changed_event"; }
 pub static S__DeliveryStateChangedEvent: sdk__::schema::Node = sdk__::schema::Node::Map(&F__73);
@@ -706,14 +705,13 @@ impl sdk__::typed::Typed for StatusRequest { fn schema() -> &'static sdk__::sche
 pub static S__StatusRequest: sdk__::schema::Node = sdk__::schema::Node::Map(&F__192);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusResponse {
-    pub delivery_adopted: bool,
     pub delivery_state: DeliveryState,
     pub detail: sdk__::typed::BoundedText<0, 1024>,
     pub total_conversations: u64,
 }
-impl sdk__::typed::Encode for StatusResponse { fn encode(&self, s__: &mut dyn sdk__::cbor::Sink) { sdk__::cbor::write_map_head(s__, 4usize); sdk__::cbor::write_text(s__, "detail"); sdk__::cbor::write_text(s__, (&self.detail).as_str()); sdk__::cbor::write_text(s__, "delivery_state"); sdk__::typed::Encode::encode(&self.delivery_state, s__); sdk__::cbor::write_text(s__, "delivery_adopted"); sdk__::cbor::write_bool(s__, *(&self.delivery_adopted)); sdk__::cbor::write_text(s__, "total_conversations"); sdk__::cbor::write_uint(s__, *(&self.total_conversations));  } }
-impl sdk__::typed::FromValid for StatusResponse { fn from_valid(v__: &sdk__::cbor::Value) -> ::core::option::Option<Self> { ::core::option::Option::Some(Self { delivery_adopted: (v__.get("delivery_adopted")?).as_bool()?, delivery_state: <DeliveryState as sdk__::typed::FromValid>::from_valid(v__.get("delivery_state")?)?, detail: <sdk__::typed::BoundedText<0, 1024>>::new((v__.get("detail")?).as_str()?).ok()?, total_conversations: (v__.get("total_conversations")?).as_u64()?, }) } }
-impl sdk__::wipe::Wipe for StatusResponse { fn wipe(&mut self) { sdk__::wipe::Wipe::wipe(&mut self.delivery_adopted); sdk__::wipe::Wipe::wipe(&mut self.delivery_state); sdk__::wipe::Wipe::wipe(&mut self.detail); sdk__::wipe::Wipe::wipe(&mut self.total_conversations); } }
+impl sdk__::typed::Encode for StatusResponse { fn encode(&self, s__: &mut dyn sdk__::cbor::Sink) { sdk__::cbor::write_map_head(s__, 3usize); sdk__::cbor::write_text(s__, "detail"); sdk__::cbor::write_text(s__, (&self.detail).as_str()); sdk__::cbor::write_text(s__, "delivery_state"); sdk__::typed::Encode::encode(&self.delivery_state, s__); sdk__::cbor::write_text(s__, "total_conversations"); sdk__::cbor::write_uint(s__, *(&self.total_conversations));  } }
+impl sdk__::typed::FromValid for StatusResponse { fn from_valid(v__: &sdk__::cbor::Value) -> ::core::option::Option<Self> { ::core::option::Option::Some(Self { delivery_state: <DeliveryState as sdk__::typed::FromValid>::from_valid(v__.get("delivery_state")?)?, detail: <sdk__::typed::BoundedText<0, 1024>>::new((v__.get("detail")?).as_str()?).ok()?, total_conversations: (v__.get("total_conversations")?).as_u64()?, }) } }
+impl sdk__::wipe::Wipe for StatusResponse { fn wipe(&mut self) { sdk__::wipe::Wipe::wipe(&mut self.delivery_state); sdk__::wipe::Wipe::wipe(&mut self.detail); sdk__::wipe::Wipe::wipe(&mut self.total_conversations); } }
 impl sdk__::typed::Typed for StatusResponse { fn schema() -> &'static sdk__::schema::Node { &S__StatusResponse } }
 pub static S__StatusResponse: sdk__::schema::Node = sdk__::schema::Node::Map(&F__194);
 static N__1: sdk__::schema::Node = sdk__::schema::Node::Text(sdk__::schema::Size { min: 1, max: 256 });
@@ -788,7 +786,7 @@ static P__69: sdk__::schema::Plan = sdk__::schema::Plan::Leaf(4);
 static B__70: [sdk__::schema::Branch; 7] = [sdk__::schema::Branch { outcome: sdk__::schema::Outcome::Literal(sdk__::schema::Literal::Text("error")), next: ::core::option::Option::Some(&P__65) }, sdk__::schema::Branch { outcome: sdk__::schema::Outcome::Literal(sdk__::schema::Literal::Text("online")), next: ::core::option::Option::Some(&P__66) }, sdk__::schema::Branch { outcome: sdk__::schema::Outcome::Literal(sdk__::schema::Literal::Text("offline")), next: ::core::option::Option::Some(&P__67) }, sdk__::schema::Branch { outcome: sdk__::schema::Outcome::Literal(sdk__::schema::Literal::Text("stopped")), next: ::core::option::Option::Some(&P__68) }, sdk__::schema::Branch { outcome: sdk__::schema::Outcome::Literal(sdk__::schema::Literal::Text("initialising")), next: ::core::option::Option::Some(&P__69) }, sdk__::schema::Branch { outcome: sdk__::schema::Outcome::Other, next: ::core::option::Option::None }, sdk__::schema::Branch { outcome: sdk__::schema::Outcome::NotApplicable, next: ::core::option::Option::None }];
 static P__71: sdk__::schema::Plan = sdk__::schema::Plan::Test(sdk__::schema::Test::ScalarLiteral, "", &B__70);
 static N__72: sdk__::schema::Node = sdk__::schema::Node::Text(sdk__::schema::Size { min: 0, max: 1024 });
-static F__73: [sdk__::schema::Field; 3] = [sdk__::schema::Field { name: "delivery_adopted", optional: false, node: &sdk__::schema::BOOL }, sdk__::schema::Field { name: "delivery_state", optional: false, node: &S__DeliveryState }, sdk__::schema::Field { name: "detail", optional: false, node: &N__72 }];
+static F__73: [sdk__::schema::Field; 2] = [sdk__::schema::Field { name: "delivery_state", optional: false, node: &S__DeliveryState }, sdk__::schema::Field { name: "detail", optional: false, node: &N__72 }];
 static N__74: sdk__::schema::Node = sdk__::schema::Node::Text(sdk__::schema::Size { min: 1, max: 256 });
 static N__75: sdk__::schema::Node = sdk__::schema::Node::Text(sdk__::schema::Size { min: 0, max: 256 });
 static F__76: [sdk__::schema::Field; 2] = [sdk__::schema::Field { name: "address", optional: false, node: &N__74 }, sdk__::schema::Field { name: "display_name", optional: false, node: &N__75 }];
@@ -909,30 +907,28 @@ static F__190: [sdk__::schema::Field; 0] = [];
 static F__191: [sdk__::schema::Field; 1] = [sdk__::schema::Field { name: "failure", optional: false, node: &S__Failure }];
 static F__192: [sdk__::schema::Field; 0] = [];
 static N__193: sdk__::schema::Node = sdk__::schema::Node::Text(sdk__::schema::Size { min: 0, max: 1024 });
-static F__194: [sdk__::schema::Field; 4] = [sdk__::schema::Field { name: "delivery_adopted", optional: false, node: &sdk__::schema::BOOL }, sdk__::schema::Field { name: "delivery_state", optional: false, node: &S__DeliveryState }, sdk__::schema::Field { name: "detail", optional: false, node: &N__193 }, sdk__::schema::Field { name: "total_conversations", optional: false, node: &sdk__::schema::UINT64 }];
+static F__194: [sdk__::schema::Field; 3] = [sdk__::schema::Field { name: "delivery_state", optional: false, node: &S__DeliveryState }, sdk__::schema::Field { name: "detail", optional: false, node: &N__193 }, sdk__::schema::Field { name: "total_conversations", optional: false, node: &sdk__::schema::UINT64 }];
 }
 /// The module's configuration types and commitment roots (CONFIG §2, §6).
 #[rustfmt::skip]
 pub mod configuration {
-pub static ROOTS: ::logos_sdk::provider::ConfigurationRoots = ::logos_sdk::provider::ConfigurationRoots { schema_root: [0x0e, 0x8b, 0xa9, 0x83, 0xdf, 0x96, 0x33, 0x40, 0x73, 0x1a, 0x35, 0x58, 0x37, 0x90, 0xff, 0x96, 0x58, 0x49, 0x69, 0xd9, 0x4c, 0xf5, 0x5e, 0x99, 0x15, 0x1c, 0xb1, 0x27, 0x87, 0xae, 0x4e, 0x09], subtree_root: [0x31, 0x3a, 0xca, 0x48, 0xb2, 0x80, 0x56, 0x7e, 0x31, 0xe2, 0x17, 0x7e, 0x38, 0x09, 0xbe, 0x7d, 0xb8, 0x1a, 0xdb, 0x0f, 0x5b, 0x0c, 0xce, 0x20, 0xd1, 0x1e, 0xb9, 0xd5, 0xc6, 0x60, 0x1b, 0x82] };
+pub static ROOTS: ::logos_sdk::provider::ConfigurationRoots = ::logos_sdk::provider::ConfigurationRoots { schema_root: [0x33, 0xa5, 0x2b, 0x03, 0x58, 0x32, 0x14, 0x52, 0x78, 0x65, 0x4d, 0x12, 0xbe, 0xf0, 0x12, 0x0e, 0x9b, 0x6b, 0x7a, 0x25, 0xa2, 0x85, 0x38, 0xe5, 0x36, 0xcb, 0xc9, 0x04, 0x9a, 0x9c, 0x12, 0xcd], subtree_root: [0xf2, 0x08, 0x11, 0x70, 0xfa, 0x4d, 0x45, 0xdf, 0x11, 0xc0, 0x76, 0xfd, 0xf0, 0x30, 0xbf, 0x1a, 0xe6, 0x1a, 0xb0, 0xd8, 0x76, 0x3b, 0xf6, 0x03, 0x5c, 0xbd, 0xb0, 0x45, 0xc3, 0xb8, 0xee, 0x5e] };
 #[rustfmt::skip]
 pub mod chat {
 use ::logos_sdk as sdk__;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Configuration {
     pub contact_registry_url: ::core::option::Option<sdk__::typed::BoundedText<1, 512>>,
-    pub delivery_preset: ::core::option::Option<sdk__::typed::BoundedText<1, 128>>,
     pub log_level: ::core::option::Option<sdk__::typed::BoundedText<1, 32>>,
 }
-impl sdk__::typed::Encode for Configuration { fn encode(&self, s__: &mut dyn sdk__::cbor::Sink) { sdk__::cbor::write_map_head(s__, 0usize + usize::from(self.contact_registry_url.is_some()) + usize::from(self.delivery_preset.is_some()) + usize::from(self.log_level.is_some())); if let ::core::option::Option::Some(x1__) = &self.log_level { sdk__::cbor::write_text(s__, "log_level"); sdk__::cbor::write_text(s__, (x1__).as_str()); } if let ::core::option::Option::Some(x1__) = &self.delivery_preset { sdk__::cbor::write_text(s__, "delivery_preset"); sdk__::cbor::write_text(s__, (x1__).as_str()); } if let ::core::option::Option::Some(x1__) = &self.contact_registry_url { sdk__::cbor::write_text(s__, "contact_registry_url"); sdk__::cbor::write_text(s__, (x1__).as_str()); }  } }
-impl sdk__::typed::FromValid for Configuration { fn from_valid(v__: &sdk__::cbor::Value) -> ::core::option::Option<Self> { ::core::option::Option::Some(Self { contact_registry_url: match v__.get("contact_registry_url") { ::core::option::Option::Some(x1__) => ::core::option::Option::Some(<sdk__::typed::BoundedText<1, 512>>::new((x1__).as_str()?).ok()?), ::core::option::Option::None => ::core::option::Option::None }, delivery_preset: match v__.get("delivery_preset") { ::core::option::Option::Some(x1__) => ::core::option::Option::Some(<sdk__::typed::BoundedText<1, 128>>::new((x1__).as_str()?).ok()?), ::core::option::Option::None => ::core::option::Option::None }, log_level: match v__.get("log_level") { ::core::option::Option::Some(x1__) => ::core::option::Option::Some(<sdk__::typed::BoundedText<1, 32>>::new((x1__).as_str()?).ok()?), ::core::option::Option::None => ::core::option::Option::None }, }) } }
-impl sdk__::wipe::Wipe for Configuration { fn wipe(&mut self) { if let ::core::option::Option::Some(x1__) = &mut self.contact_registry_url { sdk__::wipe::Wipe::wipe(x1__); } self.contact_registry_url = ::core::option::Option::None; if let ::core::option::Option::Some(x1__) = &mut self.delivery_preset { sdk__::wipe::Wipe::wipe(x1__); } self.delivery_preset = ::core::option::Option::None; if let ::core::option::Option::Some(x1__) = &mut self.log_level { sdk__::wipe::Wipe::wipe(x1__); } self.log_level = ::core::option::Option::None; } }
+impl sdk__::typed::Encode for Configuration { fn encode(&self, s__: &mut dyn sdk__::cbor::Sink) { sdk__::cbor::write_map_head(s__, 0usize + usize::from(self.contact_registry_url.is_some()) + usize::from(self.log_level.is_some())); if let ::core::option::Option::Some(x1__) = &self.log_level { sdk__::cbor::write_text(s__, "log_level"); sdk__::cbor::write_text(s__, (x1__).as_str()); } if let ::core::option::Option::Some(x1__) = &self.contact_registry_url { sdk__::cbor::write_text(s__, "contact_registry_url"); sdk__::cbor::write_text(s__, (x1__).as_str()); }  } }
+impl sdk__::typed::FromValid for Configuration { fn from_valid(v__: &sdk__::cbor::Value) -> ::core::option::Option<Self> { ::core::option::Option::Some(Self { contact_registry_url: match v__.get("contact_registry_url") { ::core::option::Option::Some(x1__) => ::core::option::Option::Some(<sdk__::typed::BoundedText<1, 512>>::new((x1__).as_str()?).ok()?), ::core::option::Option::None => ::core::option::Option::None }, log_level: match v__.get("log_level") { ::core::option::Option::Some(x1__) => ::core::option::Option::Some(<sdk__::typed::BoundedText<1, 32>>::new((x1__).as_str()?).ok()?), ::core::option::Option::None => ::core::option::Option::None }, }) } }
+impl sdk__::wipe::Wipe for Configuration { fn wipe(&mut self) { if let ::core::option::Option::Some(x1__) = &mut self.contact_registry_url { sdk__::wipe::Wipe::wipe(x1__); } self.contact_registry_url = ::core::option::Option::None; if let ::core::option::Option::Some(x1__) = &mut self.log_level { sdk__::wipe::Wipe::wipe(x1__); } self.log_level = ::core::option::Option::None; } }
 impl sdk__::typed::Typed for Configuration { fn schema() -> &'static sdk__::schema::Node { &S__Configuration } }
-pub static S__Configuration: sdk__::schema::Node = sdk__::schema::Node::Map(&F__4);
+pub static S__Configuration: sdk__::schema::Node = sdk__::schema::Node::Map(&F__3);
 static N__1: sdk__::schema::Node = sdk__::schema::Node::Text(sdk__::schema::Size { min: 1, max: 512 });
-static N__2: sdk__::schema::Node = sdk__::schema::Node::Text(sdk__::schema::Size { min: 1, max: 128 });
-static N__3: sdk__::schema::Node = sdk__::schema::Node::Text(sdk__::schema::Size { min: 1, max: 32 });
-static F__4: [sdk__::schema::Field; 3] = [sdk__::schema::Field { name: "contact_registry_url", optional: true, node: &N__1 }, sdk__::schema::Field { name: "delivery_preset", optional: true, node: &N__2 }, sdk__::schema::Field { name: "log_level", optional: true, node: &N__3 }];
+static N__2: sdk__::schema::Node = sdk__::schema::Node::Text(sdk__::schema::Size { min: 1, max: 32 });
+static F__3: [sdk__::schema::Field; 2] = [sdk__::schema::Field { name: "contact_registry_url", optional: true, node: &N__1 }, sdk__::schema::Field { name: "log_level", optional: true, node: &N__2 }];
 }
 }
 /// The C mirror of chat_module_types.h: its declarations, laid out as the C compiler lays them out.
@@ -1106,7 +1102,6 @@ pub struct logos_chat_Set_display_name_response_AR_Map_t {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct logos_chat_Delivery_state_changed_event_t {
-    pub delivery_adopted: bool,
     pub delivery_state: logos_chat_Delivery_state_t,
     pub detail: logos_tstr_size_0_1024_t,
 }
@@ -1373,5 +1368,5 @@ pub type logos_chat_List_group_members_FN_t = unsafe extern "C" fn(*mut sdk__::a
 pub type logos_chat_Send_message_FN_t = unsafe extern "C" fn(*mut sdk__::abi::c::logos_module_context_t, *mut sdk__::abi::c::logos_response_owner_t, logos_tstr_size_1_65536_t, logos_tstr_size_1_256_t, *mut logos_chat_Send_message_response_t) -> sdk__::abi::c::logos_result_t;
 pub type logos_chat_Set_conversation_nickname_FN_t = unsafe extern "C" fn(*mut sdk__::abi::c::logos_module_context_t, *mut sdk__::abi::c::logos_response_owner_t, logos_tstr_size_1_256_t, logos_tstr_size_0_256_t, *mut logos_chat_Set_conversation_nickname_response_t) -> sdk__::abi::c::logos_result_t;
 pub type logos_chat_Set_display_name_FN_t = unsafe extern "C" fn(*mut sdk__::abi::c::logos_module_context_t, *mut sdk__::abi::c::logos_response_owner_t, logos_tstr_size_0_256_t, *mut logos_chat_Set_display_name_response_t) -> sdk__::abi::c::logos_result_t;
-pub type logos_chat_Status_FN_t = unsafe extern "C" fn(*mut sdk__::abi::c::logos_module_context_t, *mut sdk__::abi::c::logos_response_owner_t, *mut bool, *mut logos_chat_Delivery_state_t, *mut logos_tstr_size_0_1024_t, *mut u64) -> sdk__::abi::c::logos_result_t;
+pub type logos_chat_Status_FN_t = unsafe extern "C" fn(*mut sdk__::abi::c::logos_module_context_t, *mut sdk__::abi::c::logos_response_owner_t, *mut logos_chat_Delivery_state_t, *mut logos_tstr_size_0_1024_t, *mut u64) -> sdk__::abi::c::logos_result_t;
 }
