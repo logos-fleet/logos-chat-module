@@ -7,7 +7,7 @@
   };
 
   inputs = {
-    logos-sdk-common.url = "github:logos-co/logos-sdk-common/e701e580de3b497ed4d1d22a11bc7292c000124c";
+    logos-sdk-common.url = "github:logos-co/logos-sdk-common/515dd92de549d66792483e4f335bb1c69dcc402e";
     logos-sdk-rust = {
       url = "github:logos-co/logos-sdk-rust/d2d9560e07e66a01df5603074b41fe67db8ba013";
       inputs.logos-sdk-common.follows = "logos-sdk-common";
@@ -350,17 +350,17 @@
                 --lang rust --placement process ${floorFlag} 2>&1 | tee $out
             '';
 
-          # [G1035; Fable N1] The init row's item 7 inits four instances in one
-          # process, and chat_module runs one at a time (README, Placement). So
-          # the row is skipped, and the report says so, until lcn-conform gets
-          # its declared one-instance mode, which then replaces the skip.
+          # [G1035; Fable N1, M1] The init row's item 7 inits four instances in
+          # one process, and chat_module runs one at a time (README, Placement).
+          # So the row runs in lcn-conform's declared one-instance mode: exactly
+          # one of the four inits succeeds, and the report says which mode ran.
           conformCheck = pkgs.runCommand "chat-module-conform" { } ''
             set -euo pipefail
             STATE_DIR=$TMPDIR/state
             mkdir -m 0700 "$STATE_DIR"
             ${lcnConform} check ${chat_module}/lib/${libName} \
               --module:chat_module \
-              --skip:init \
+              --one-instance \
               --desc:${chat_module}/chat_module.lcnbd \
               --config:"$(cat ${generatedAndConfig}/conform-config-input.hex)" \
               --state-dir:"$STATE_DIR" 2>&1 | tee $out
