@@ -370,6 +370,42 @@
             set -euo pipefail
             ${logosRustLint} ${./rust-lib/src} 2>&1 | tee $out
           '';
+
+          # [G1035; Fable's chat-module-aws-lc-hooks ruling, H6] ELF only:
+          # rust-lib/link/closed-hooks.sh refuses a library whose dynamic table
+          # names any of aws-lc's five allocator hooks, undefined or defined.
+          # It runs first over two small libraries the host's linker makes: one
+          # that takes the five as aws-lc's mem.c does, refused; the same with
+          # rust-lib/link/hidden.c, taken. Then over libchat_module, taken.
+          closedHooksCheck = pkgs.runCommandCC "chat-module-closed-hooks" { } ''
+            set -euo pipefail
+            cat > hooked.c <<'EOF'
+            #include <stddef.h>
+            extern void sdallocx(void *, size_t, int) __attribute__((weak));
+            extern void *OPENSSL_memory_alloc(size_t) __attribute__((weak));
+            extern void OPENSSL_memory_free(void *) __attribute__((weak));
+            extern size_t OPENSSL_memory_get_size(void *) __attribute__((weak));
+            extern void *OPENSSL_memory_realloc(void *, size_t) __attribute__((weak));
+            void *planted_alloc(size_t n) { return OPENSSL_memory_alloc ? OPENSSL_memory_alloc(n) : 0; }
+            void *planted_realloc(void *p, size_t n) { return OPENSSL_memory_realloc ? OPENSSL_memory_realloc(p, n) : 0; }
+            size_t planted_size(void *p) { return OPENSSL_memory_get_size ? OPENSSL_memory_get_size(p) : 0; }
+            void planted_free(void *p) { if (OPENSSL_memory_free) OPENSSL_memory_free(p); else if (sdallocx) sdallocx(p, 0, 0); }
+            EOF
+            echo '{ global: planted_alloc; planted_realloc; planted_size; planted_free; local: *; };' > planted.map
+            $CC -O2 -fPIC -c -o hidden.o ${./rust-lib/link/hidden.c}
+            $CC -O2 -fPIC -shared -Wl,--version-script=planted.map -o libopen.so hooked.c
+            $CC -O2 -fPIC -shared -Wl,--version-script=planted.map -o libclosed.so hooked.c hidden.o
+            if bash ${./rust-lib/link/closed-hooks.sh} nm libopen.so 2> refused; then
+              echo "a library with the hooks open was not refused" >&2
+              exit 1
+            fi
+            cat refused
+            for hook in sdallocx OPENSSL_memory_alloc OPENSSL_memory_free OPENSSL_memory_get_size OPENSSL_memory_realloc; do
+              grep -q " $hook\$" refused
+            done
+            bash ${./rust-lib/link/closed-hooks.sh} nm libclosed.so
+            bash ${./rust-lib/link/closed-hooks.sh} nm ${chat_module}/lib/${libName} | tee $out
+          '';
         in
         {
           packages = {
@@ -382,6 +418,9 @@
             chat-module-binary-check = moduleCheck;
             chat-module-conform = conformCheck;
             chat-module-rust-lint = rustLintCheck;
+          }
+          // lib.optionalAttrs pkgs.stdenv.hostPlatform.isElf {
+            chat-module-closed-hooks = closedHooksCheck;
           };
 
           devShells.default = pkgs.mkShell {

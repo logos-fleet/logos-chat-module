@@ -77,6 +77,12 @@ hex            = "0.4"
 # the transitive build working.
 xeddsa         = "=1.0.2"
 
+[build-dependencies]
+# [G1035; Fable's chat-module-aws-lc-hooks ruling, B1-B3] Compiles link/hidden.c
+# on ELF targets (build.rs). Already in Cargo.lock through aws-lc-sys, at this
+# version.
+cc = "1.2.61"
+
 [dev-dependencies]
 # A directory the run-log tests can rotate and prune in.
 tempfile = "3"
