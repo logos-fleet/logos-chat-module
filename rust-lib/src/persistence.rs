@@ -129,9 +129,11 @@ pub(crate) fn open(path: &Path, key: &str) -> Result<Connection, OpenError> {
     conn.pragma_update(None, "key", key)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     // [G1035; Fable's row check 4] Closing it does not checkpoint. Each commit is synced to
-    // the WAL already (`synchronous` stays FULL), so that checkpoint only moves pages into the
-    // file, and its syncs are what held `_destroy` for seconds on a loaded disk. The next open
-    // reads the WAL back; while the module runs SQLite still checkpoints as the WAL grows.
+    // the WAL already (`synchronous` is FULL, set here rather than left to the build's
+    // default [Fable's ruling, D1]), so that checkpoint only moves pages into the file, and
+    // its syncs are what held `_destroy` for seconds on a loaded disk. The next open reads the
+    // WAL back; while the module runs SQLite still checkpoints as the WAL grows.
+    conn.pragma_update(None, "synchronous", "FULL")?;
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
     migrate(&mut conn)?;
     MessageStore::migrate(&mut conn)?;

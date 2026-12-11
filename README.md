@@ -119,6 +119,9 @@ asked again. Only a `_destroy` outside a Runtime stop, while the routes stay
 open, can be slow: it waits for `delivery_module` to answer a subscription, and
 a new `_init` is refused until that thread ends.
 
+After a stop the database is `chat.db` with `chat.db-wal` and `chat.db-shm`
+beside it: a copy of `chat.db` alone can miss the latest messages.
+
 Text a person wrote (a message's content, a group's name and description, a
 nickname) travels in marked payloads only. Events name a message by its `seq`,
 which `get_message` reads; `get_messages` and `list_conversations` answer a page
