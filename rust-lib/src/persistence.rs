@@ -13,7 +13,8 @@
 //! Each mutation writes its rows before it returns, so shutdown has nothing
 //! left to write. A message goes in one transaction with its chat's row when it
 //! opens or names the chat, and a deleted chat's row, messages and tombstone
-//! change together.
+//! change together. Each commit is synced to the WAL, and closing the file
+//! syncs nothing: the WAL stays beside it and the next open reads it back.
 //!
 //! ## Privacy
 //!
@@ -27,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use message_store::{Message, MessageStore, StoredMessage};
+use rusqlite::config::DbConfig;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -126,6 +128,11 @@ pub(crate) fn open(path: &Path, key: &str) -> Result<Connection, OpenError> {
     let mut conn = Connection::open(path)?;
     conn.pragma_update(None, "key", key)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
+    // [G1035; Fable's row check 4] Closing it does not checkpoint. Each commit is synced to
+    // the WAL already (`synchronous` stays FULL), so that checkpoint only moves pages into the
+    // file, and its syncs are what held `_destroy` for seconds on a loaded disk. The next open
+    // reads the WAL back; while the module runs SQLite still checkpoints as the WAL grows.
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
     migrate(&mut conn)?;
     MessageStore::migrate(&mut conn)?;
     Ok(conn)
@@ -487,6 +494,25 @@ mod tests {
             read_back,
             [(Direction::Received, b"hi saro".to_vec(), Some("raya-account".into()))]
         );
+    }
+
+    #[test]
+    fn closing_chat_db_syncs_nothing_and_loses_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chat.db");
+        {
+            let mut conn = open(&path, KEY).unwrap();
+            // FULL: each commit is synced to the WAL, so the close has nothing to make durable.
+            let synchronous: u32 =
+                conn.pragma_query_value(None, "synchronous", |row| row.get(0)).unwrap();
+            assert_eq!(synchronous, 2);
+            record_message(&mut conn, Some(&chat("a", ConversationKind::Direct)), &message("a", "hi")).unwrap();
+        }
+        // A checkpoint at the close would have removed the WAL.
+        assert!(std::fs::metadata(dir.path().join("chat.db-wal")).unwrap().len() > 0);
+
+        let conn = open(&path, KEY).unwrap();
+        assert_eq!(count(&conn, "a").unwrap(), 1);
     }
 
     #[test]
