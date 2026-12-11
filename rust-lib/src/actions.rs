@@ -205,6 +205,9 @@ pub(crate) fn start(settings: Settings) -> Result<(), InitError> {
     if STOPPING.load(Ordering::SeqCst) || threads_alive() {
         return Err(InitError::Stopping);
     }
+    // [G1035; Fable's ruling on `_destroy`'s disk waits, L4] The run log's file, ended by
+    // the last stop, takes this instance's lines.
+    crate::logging::resume_file();
 
     let state_dir = settings.state_dir;
     fs::create_dir_all(&state_dir)
@@ -308,16 +311,20 @@ pub(crate) fn start(settings: Settings) -> Result<(), InitError> {
 /// client, which cancels the calls in flight to it and lets none begin. Then
 /// joins the threads, drops libchat's client and closes `chat.db`, on a thread
 /// of its own, and waits for that thread [Fable M2]: when this returns, nothing
-/// of the module runs. Each wait between two tries is woken, so with nothing
-/// hung this takes milliseconds. What is hung is waited for to its own bound:
-/// a request to the contact registry for libchat's HTTP timeout (10 s), a
-/// subscription to `delivery_module` for its answer [IMPL].
+/// of the module runs. Each wait between two tries is woken, closing `chat.db`
+/// syncs nothing, and the stop's lines go to stderr only, so with nothing hung
+/// the module waits on none of its own files. What is hung is waited for to its
+/// own bound: a request to the contact registry for libchat's HTTP timeout
+/// (10 s), a subscription to `delivery_module` for its answer [IMPL].
 pub(crate) fn stop() {
     let Some(mut running) = ({
         let mut slot = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
         let running = slot.take();
         if running.is_some() {
             STOPPING.store(true, Ordering::SeqCst);
+            // [G1035; Fable's ruling, L1] Before the stop's first line: from here to the
+            // next start, the lines of every thread go to stderr and not to the run log.
+            crate::logging::end_file_for_stop();
         }
         running
     }) else {
@@ -350,8 +357,12 @@ pub(crate) fn stop() {
     };
     if ended {
         STOPPING.store(false, Ordering::SeqCst);
+        // On stderr only: the run log's file ended when the stop began [L1].
         tracing::info!("chat_module stopped");
     } else {
+        // [G1035; Fable's ruling, L3] A stop that did not end has no bound left to keep,
+        // and this is the line a reader looks for.
+        crate::logging::resume_file();
         tracing::error!(
             "chat_module did not finish stopping; a new instance is refused in this process"
         );
@@ -2239,6 +2250,42 @@ mod tests {
         let took = began.elapsed();
 
         assert!(took < Duration::from_millis(500), "stop took {took:?}");
+        assert_all_stopped();
+    }
+
+    /// [G1035; Fable's ruling on `_destroy`'s disk waits, L5] A stop leaves the
+    /// run log's file as it found it, and "chat_module stopped" reaches stderr.
+    /// The next start writes to the file again [L4].
+    #[test]
+    fn a_stop_logs_to_stderr_and_leaves_the_run_log_as_it_was() {
+        use crate::logging::tests::{process_run_log, Captured};
+
+        let _guard = global_test_lock();
+        let (dir, logs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (file, path) = process_run_log(logs.path());
+        let stderr = Captured::default();
+        let subscriber = crate::logging::subscriber(crate::logging::filter("info"), stderr.clone(), file);
+        let length = || fs::metadata(&path).unwrap().len();
+        let registry_url = refusing_registry();
+
+        tracing::subscriber::with_default(subscriber, || {
+            start(settings_in(&dir, &registry_url)).unwrap();
+            let started = length();
+            assert!(started > 0, "the start's lines reach the file");
+            stderr.take();
+
+            stop();
+            assert_eq!(length(), started, "a stop wrote to the run log");
+            let logged = stderr.take();
+            assert!(
+                logged.contains("INFO: chat_module::actions: chat_module stopped"),
+                "{logged}"
+            );
+
+            start(settings_in(&dir, &registry_url)).unwrap();
+            assert!(length() > started, "the next start writes to the file again");
+            stop();
+        });
         assert_all_stopped();
     }
 

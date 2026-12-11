@@ -103,17 +103,21 @@ libchat (creating conversations and groups, adding members, `set_display_name`,
 
 `_destroy` returns once everything the module runs has stopped, and nothing of
 it runs after. The waits between two tries are woken, the module's calls to
-`delivery_module` are asynchronous and cancelled, and closing `chat.db` syncs
-nothing to disk, so that takes milliseconds unless a request is still out. A
-request to the contact registry ends within libchat's HTTP timeout (10 s). At a
-Runtime stop the module's routes end before `_destroy` is called. A subscription
-to one of `delivery_module`'s events that is still waiting fails then, and the
-module waits before it asks for a route again, a wait `_destroy` ends; a call
-still waiting is cut before the stop's deadline (G260). Once `_destroy` has
-begun, a failed subscription is the end: nothing is asked again. Only a
-`_destroy` outside a Runtime stop, while the routes stay open, can be slow: it
-waits for `delivery_module` to answer a subscription, and a new `_init` is
-refused until that thread ends.
+`delivery_module` are asynchronous and cancelled, closing `chat.db` syncs
+nothing, and the stop writes to none of the module's own files: the run log's
+file ends where the stop begins, and the stop's lines, "chat_module stopped"
+included, go to stderr only. The next `_init` writes to the file again, and a
+stop that does not end writes its error there. So unless a request is still out,
+`_destroy` waits on none of the module's files, though a host may send its
+stderr to one. A request to the contact registry ends within libchat's HTTP
+timeout (10 s). At a Runtime stop the module's routes end before `_destroy` is
+called. A subscription to one of `delivery_module`'s events that is still
+waiting fails then, and the module waits before it asks for a route again, a
+wait `_destroy` ends; a call still waiting is cut before the stop's deadline
+(G260). Once `_destroy` has begun, a failed subscription is the end: nothing is
+asked again. Only a `_destroy` outside a Runtime stop, while the routes stay
+open, can be slow: it waits for `delivery_module` to answer a subscription, and
+a new `_init` is refused until that thread ends.
 
 Text a person wrote (a message's content, a group's name and description, a
 nickname) travels in marked payloads only. Events name a message by its `seq`,

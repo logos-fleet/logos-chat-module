@@ -6,12 +6,20 @@
 //! chat stack's own account of a failure is available next to them; and a file
 //! in the instance directory the host assigned, which is what a consumer can
 //! hand over after the run is over.
+//!
+//! The file ends where a stop begins [G1035; Fable's ruling on `_destroy`'s
+//! disk waits, L1-L6]. From the stop's first line to the next start, every line,
+//! "chat_module stopped" included and from whichever thread, goes to stderr
+//! only: a write to a file can wait on a loaded disk, and `_destroy` must not.
+//! A stop that does not end writes its error to the file again, and so does
+//! the next start.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once, OnceLock};
 
 use chrono::Local;
@@ -142,9 +150,30 @@ pub(crate) fn log_path() -> String {
 /// process is on its way to `abort`, and the thread that panicked may be the one
 /// holding the file. A busy file is skipped rather than waited on, because a
 /// deadlock here costs the whole record and one line is what is at stake.
+///
+/// It reaches the file during a stop too: a panic aborts the process, so no
+/// bound is left to keep, and this is the line a reader looks for.
 pub(crate) fn write_line(line: &str) {
     if let Some(log) = RUN_LOG.get() {
         log.write_stamped(line);
+    }
+}
+
+/// [G1035; Fable's ruling, L1-L2] Ends the run log's file for a stop: until
+/// [`resume_file`], every line goes to stderr only. Called before the stop's
+/// first line; the run log's writer itself holds the lines back, so a line from
+/// any thread the stop joins follows the same rule.
+pub(crate) fn end_file_for_stop() {
+    if let Some(log) = RUN_LOG.get() {
+        log.held.store(true, Ordering::SeqCst);
+    }
+}
+
+/// [G1035; Fable's ruling, L3-L4] The run log's file takes lines again: at the
+/// next start, or for a stop that did not end, which has no bound left to keep.
+pub(crate) fn resume_file() {
+    if let Some(log) = RUN_LOG.get() {
+        log.held.store(false, Ordering::SeqCst);
     }
 }
 
@@ -270,7 +299,11 @@ fn severity(level: &Level) -> &'static str {
 /// from whichever thread raised the event. Holds nothing when there was nowhere
 /// to write, so the subscriber takes one writer either way.
 #[derive(Clone)]
-struct RunLog(Arc<Mutex<Option<OpenLog>>>);
+struct RunLog {
+    open: Arc<Mutex<Option<OpenLog>>>,
+    /// Set while a stop runs: the file takes no line ([`end_file_for_stop`]).
+    held: Arc<AtomicBool>,
+}
 
 /// The file a run is writing, and what rotating it takes.
 struct OpenLog {
@@ -308,22 +341,29 @@ impl RunLog {
         // After opening, so the run about to be written is one of the ones kept.
         prune_runs(&directory);
 
-        Ok(Self(Arc::new(Mutex::new(Some(OpenLog {
+        Ok(Self::writing(Some(OpenLog {
             file,
             path,
             stamp,
             lines: 0,
             rotations: 0,
-        })))))
+        })))
     }
 
     /// A log with nowhere to write: every line reaches stderr and stops there.
     fn inert() -> Self {
-        Self(Arc::new(Mutex::new(None)))
+        Self::writing(None)
+    }
+
+    fn writing(open: Option<OpenLog>) -> Self {
+        Self {
+            open: Arc::new(Mutex::new(open)),
+            held: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     fn path(&self) -> String {
-        self.0
+        self.open
             .lock()
             .expect("run log poisoned")
             .as_ref()
@@ -333,9 +373,10 @@ impl RunLog {
 
     /// Appends one already-formatted line, stamped like every other. Skips a
     /// busy file instead of waiting on it, which is what makes this safe to call
-    /// from a thread that may itself be the one holding it.
+    /// from a thread that may itself be the one holding it. Not held back during
+    /// a stop: see [`write_line`].
     fn write_stamped(&self, line: &str) {
-        let Ok(mut open) = self.0.try_lock() else {
+        let Ok(mut open) = self.open.try_lock() else {
             return;
         };
         if let Some(open) = open.as_mut() {
@@ -376,15 +417,24 @@ impl OpenLog {
 }
 
 impl io::Write for RunLog {
+    /// [G1035; Fable's ruling, L2] While a stop runs the line is taken and not
+    /// written, whichever thread raised it: the subscriber's other writer has
+    /// already put it on stderr.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        match self.0.lock().expect("run log poisoned").as_mut() {
+        if self.held.load(Ordering::SeqCst) {
+            return Ok(buf.len());
+        }
+        match self.open.lock().expect("run log poisoned").as_mut() {
             Some(open) => open.append(buf).map(|()| buf.len()),
             None => Ok(buf.len()),
         }
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        match self.0.lock().expect("run log poisoned").as_mut() {
+        if self.held.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        match self.open.lock().expect("run log poisoned").as_mut() {
             Some(open) => open.file.flush(),
             None => Ok(()),
         }
@@ -530,13 +580,23 @@ pub(crate) mod tests {
             .append(true)
             .open(&path)
             .expect("the temporary directory is writable");
-        RunLog(Arc::new(Mutex::new(Some(OpenLog {
+        RunLog::writing(Some(OpenLog {
             file,
             path,
             stamp: stamp.to_string(),
             lines: 0,
             rotations: 0,
-        }))))
+        }))
+    }
+
+    /// This process's run log, made in `directory` unless one is already there,
+    /// for a test of what a stop writes; and the file it writes.
+    pub(crate) fn process_run_log(
+        directory: &Path,
+    ) -> (impl for<'w> MakeWriter<'w> + Send + Sync + 'static, PathBuf) {
+        let log = RUN_LOG.get_or_init(|| log_at(directory, "20260730_120000")).clone();
+        let path = PathBuf::from(log.path());
+        (log, path)
     }
 
     fn write_lines(log: &mut RunLog, count: u64) {
@@ -711,7 +771,7 @@ pub(crate) mod tests {
     fn a_busy_file_costs_the_line_and_not_the_process() {
         let directory = tempfile::tempdir().expect("a temporary directory");
         let log = log_at(directory.path(), "20260730_120000");
-        let held = log.0.lock().expect("run log poisoned");
+        let held = log.open.lock().expect("run log poisoned");
 
         log.write_stamped("CRITICAL: chat_module: panic while holding the file");
 
@@ -721,6 +781,28 @@ pub(crate) mod tests {
                 .expect("the file is readable"),
             ""
         );
+    }
+
+    /// [G1035; Fable's ruling, L2] While a stop holds the file, a line from the
+    /// subscriber is taken and not written. A panic's line still is: the process
+    /// is going down, and that line is the one a reader looks for.
+    #[test]
+    fn a_held_file_takes_no_line_but_a_panics() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let mut log = log_at(directory.path(), "20260730_120000");
+        let file = directory.path().join("chat_module_20260730_120000.log");
+        let read = || fs::read_to_string(&file).expect("the file is readable");
+
+        log.held.store(true, Ordering::SeqCst);
+        write_lines(&mut log, 3);
+        assert_eq!(read(), "");
+
+        log.write_stamped("CRITICAL: chat_module: panic at a.rs:1:1: boom");
+        assert!(read().ends_with("boom\n"), "{}", read());
+
+        log.held.store(false, Ordering::SeqCst);
+        write_lines(&mut log, 1);
+        assert!(read().ends_with("something happened\n"), "{}", read());
     }
 
     /// A log with nowhere to write is still a writer, so the subscriber needs no
