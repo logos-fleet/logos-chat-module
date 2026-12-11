@@ -168,6 +168,9 @@ fn run_bridge(
         }
         match connect_delivery(&event_tx, &delivery_handle) {
             Ok(conn) if delivery_handle.is_closed() => *active = Some(conn),
+            // [G1035; Fable's subscribe ruling] A route request or a `subscribe` that fails once
+            // the stop has begun, `NOT_READY` from the route's end or any other failure, is the
+            // end: no retry is set, and the stop ends the loop.
             Err(_) if delivery_handle.is_closed() => {}
             Ok(conn) => {
                 *reconnect_wait = FIRST_RECONNECT;
