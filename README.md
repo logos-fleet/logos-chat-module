@@ -162,6 +162,14 @@ cannot say either.
   and description) at trace and key material ("private key") at debug
   (`treesync/diff.rs:847`). chat_module never enables openmls's logs; it is
   wrapped as it is, not patched.
+- **Send publishes before recording.** `send_message` publishes over delivery
+  before committing the row to `chat.db`. Under heavy disk load the commit can
+  complete after a caller gives up, or fail (`internal`) after the message has
+  already gone out without appearing in local history.
+- **Conversation listing cursor.** `list_conversations` pages by SQLite's
+  implicit `rowid`; deleting the cursor conversation and every newer one
+  followed by creating a new conversation between two pages can reuse a rowid.
+  The contract promises stability only while the cursor conversation exists.
 
 ## Doc-tests
 

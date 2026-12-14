@@ -1410,9 +1410,9 @@ pub(crate) fn record_message_received(
         if d.state.deleted.contains(convo_id) {
             return None;
         }
+        // Not even the length of what a person wrote [G1035].
         tracing::info!(
-            "received {} bytes in {convo_id} from {}",
-            content.len(),
+            "received a message in {convo_id} from {}",
             short_label(account)
         );
         let ts = now_ms();
