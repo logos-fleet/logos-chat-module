@@ -84,6 +84,14 @@ hex            = "0.4"
 xeddsa         = "=1.0.2"
 
 [build-dependencies]
+# Phones (core-phase plan step 5): no library may call the dynamic loader there (G900's list,
+# mobile-audit). OpenSSL's DSO module is its one dlopen/dlsym; `no-dso` leaves it out. (SQLCipher's
+# load_extension is the other, closed by LIBSQLITE3_FLAGS=-DSQLITE_OMIT_LOAD_EXTENSION in
+# nix/mobile.nix.) An optional build-dependency behind the `mobile` feature, which only the phone
+# builds pass: openssl-sys builds OpenSSL from its build script, resolver 3 keeps
+# build-dependency features apart from normal ones, and a target cfg on a build-dependency is
+# matched against the host, not the phone.
+openssl-src = { version = "300", features = ["no-dso"], optional = true }
 # [G1035; Fable's chat-module-aws-lc-hooks ruling, B1-B3] Compiles link/hidden.c
 # on ELF targets (build.rs). Already in Cargo.lock through aws-lc-sys, at this
 # version.
@@ -94,3 +102,6 @@ cc = "1.2.61"
 tempfile = "3"
 # Accounts kept in memory, for the tests of the names read from their logs.
 logos-account = { git = "https://github.com/logos-messaging/logos-chat.git", package = "account", rev = "25f062ab564a81684315aabdde09dd80be50bc0d", features = ["test-support"] }
+
+[features]
+mobile = ["dep:openssl-src"]

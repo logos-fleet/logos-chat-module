@@ -1287,6 +1287,7 @@ dependencies = [
  "logos-generic-chat",
  "logos-sdk",
  "message-store",
+ "openssl-src",
  "rusqlite",
  "serde",
  "serde_json",

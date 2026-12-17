@@ -28,15 +28,18 @@ let
         lockFile = ../rust-lib/Cargo.lock;
         inherit outputHashes;
       };
-      cargoExtraArgs = "--manifest-path rust-lib/Cargo.toml";
+      cargoExtraArgs = "--manifest-path rust-lib/Cargo.toml --features mobile";
       profile = "mobile";
     };
+  # SQLCipher without load_extension: its dlopen/dlsym are refused on a phone (mobile-audit).
+  sqliteFlags = "-DSQLITE_OMIT_LOAD_EXTENSION";
   iosTargets = [ "aarch64-apple-ios" "aarch64-apple-ios-sim" ];
 in
 lib.optionalAttrs (system == "x86_64-linux") {
   packages.chat-module-android-arm64 = (module "aarch64-linux-android").overrideAttrs (o: {
     nativeBuildInputs = o.nativeBuildInputs ++ buildTools;
     dontUseCmakeConfigure = true;
+    LIBSQLITE3_FLAGS = sqliteFlags;
   });
 }
 // lib.optionalAttrs (system == "aarch64-darwin") {
@@ -49,6 +52,7 @@ lib.optionalAttrs (system == "x86_64-linux") {
         # Usage: build-ios-chat-module [DIR]   writes DIR/<target>/libchat_module.dylib with its
         # build.log, panic.txt and audit.txt, for each iOS target (default build/ios).
         out=''${1:-build/ios}
+        export LIBSQLITE3_FLAGS="${sqliteFlags}"
       '' + lib.concatMapStrings (t: ''
         echo "== ${t}"
         ${lib.getExe (module t)} "$out/${t}"
