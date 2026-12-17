@@ -21,6 +21,12 @@ resolver = "3"
 [profile.release]
 panic = "abort"
 
+# A phone's build (core-phase plan step 5, as rln_module's M2.3 profile): there the process is the
+# app's, so a panic must unwind and fail this instance alone, not abort the app (G784's condition).
+[profile.mobile]
+inherits = "release"
+panic = "unwind"
+
 [dependencies]
 # libchat's transport-generic threaded client (package `logos-generic-chat`).
 # It owns the inbound worker that drives `Core::handle_payload` and surfaces

@@ -34,6 +34,32 @@
       ];
       forAllSystems = f: lib.genAttrs systems f;
 
+      # Phone builds (core-phase plan step 5): nix/mobile.nix.
+      mobileFor =
+        system:
+        let
+          pkgs = import nixpkgs {
+            inherit system;
+            overlays = [ rust-overlay.overlays.default ];
+          };
+        in
+        import ./nix/mobile.nix {
+          inherit system pkgs;
+          logosSdkRust = logos-sdk-rust;
+          crateSrc = pkgs.runCommand "chat-module-crate-src" { } ''
+            mkdir -p $out
+            cp -r ${./rust-lib} $out/rust-lib
+            cp -r ${logos-sdk-rust} $out/logos-sdk-rust
+            chmod -R u+w $out
+          '';
+          outputHashes = {
+                  "account-0.1.0" = "sha256-Jib4BvKDf53ExY7dBFQ5b3wmOFqWa3sFbUECoEZB3Qs=";
+                  "chat-proto-0.1.0" = "sha256-us6pALoS4w3vPMMH8l1/Yk7M3MxR2z3KbSEFtDsPEOw=";
+                  "de-mls-4.0.0" = "sha256-lguItArORC12PM/wRApkDQjLaaF5y+pyYOv6zJS1eBE=";
+                  "sds-0.1.0" = "sha256-GyguZBTRWqnLQ7LK8DmSVrTtgetGxwvkBi28qFtRSz0=";
+                };
+        };
+
       perSystem =
         system:
         let
@@ -439,8 +465,9 @@
       bySystem = forAllSystems perSystem;
     in
     {
-      packages = forAllSystems (s: bySystem.${s}.packages);
+      packages = forAllSystems (s: bySystem.${s}.packages // (mobileFor s).packages or { });
       checks = forAllSystems (s: bySystem.${s}.checks);
       devShells = forAllSystems (s: bySystem.${s}.devShells);
+      apps = forAllSystems (s: (mobileFor s).apps or { });
     };
 }
