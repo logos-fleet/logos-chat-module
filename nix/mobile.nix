@@ -30,6 +30,11 @@ let
       };
       cargoExtraArgs = "--manifest-path rust-lib/Cargo.toml --features mobile";
       profile = "mobile";
+      # iOS: rustls-platform-verifier / keychain reach Security and CoreFoundation.
+      allowNeeded = [
+        "/System/Library/Frameworks/Security.framework/Security"
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+      ];
     };
   # SQLCipher without load_extension: its dlopen/dlsym are refused on a phone (mobile-audit).
   sqliteFlags = "-DSQLITE_OMIT_LOAD_EXTENSION";
