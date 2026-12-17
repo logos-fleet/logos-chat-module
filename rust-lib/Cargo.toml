@@ -105,3 +105,13 @@ logos-account = { git = "https://github.com/logos-messaging/logos-chat.git", pac
 
 [features]
 mobile = ["dep:openssl-src"]
+
+# Android phone build: getrandom 0.2's syscall-only path (its fallback looks getrandom up with
+# dlsym, for Android below API 23; the phone builds target 33). 0.3 and 0.4 take
+# `--cfg getrandom_backend="linux_getrandom"` from nix/mobile.nix's extraRustflags.
+[target.'cfg(target_os = "android")'.dependencies]
+getrandom02 = { package = "getrandom", version = "0.2", features = ["linux_disable_fallback"] }
+
+# Android phone build: iana-time-zone's property reader without dlopen/dlsym (patches/README).
+[patch.crates-io]
+android_system_properties = { path = "patches/android_system_properties" }

@@ -30,6 +30,10 @@ let
       };
       cargoExtraArgs = "--manifest-path rust-lib/Cargo.toml --features mobile";
       profile = "mobile";
+      # Android: getrandom 0.3/0.4 without their dlsym fallback (below API 23 only). Not iOS,
+      # which has no such backend.
+      extraRustflags = lib.optionalString (lib.hasSuffix "android" target)
+        ''--cfg getrandom_backend="linux_getrandom"'';
       # iOS: rustls-platform-verifier / keychain reach Security and CoreFoundation.
       allowNeeded = [
         "/System/Library/Frameworks/Security.framework/Security"
@@ -41,11 +45,13 @@ let
   iosTargets = [ "aarch64-apple-ios" "aarch64-apple-ios-sim" ];
 in
 lib.optionalAttrs (system == "x86_64-linux") {
-  packages.chat-module-android-arm64 = (module "aarch64-linux-android").overrideAttrs (o: {
-    nativeBuildInputs = o.nativeBuildInputs ++ buildTools;
-    dontUseCmakeConfigure = true;
-    LIBSQLITE3_FLAGS = sqliteFlags;
-  });
+  packages = lib.mapAttrs' (abi: t: lib.nameValuePair "chat-module-android-${abi}" (
+    (module t).overrideAttrs (o: {
+      nativeBuildInputs = o.nativeBuildInputs ++ buildTools;
+      dontUseCmakeConfigure = true;
+      LIBSQLITE3_FLAGS = sqliteFlags;
+    })
+  )) { arm64 = "aarch64-linux-android"; x86_64 = "x86_64-linux-android"; };
 }
 // lib.optionalAttrs (system == "aarch64-darwin") {
   apps.build-ios-chat-module = {
