@@ -169,17 +169,17 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796514459,
-        "narHash": "sha256-wkgRzf3QuRy1uZcjhjPMZv19C56lI94FJo6EOr+kR5o=",
-        "owner": "logos-co",
+        "lastModified": 1797516214,
+        "narHash": "sha256-F8r2GUOfb8LHl5N/jXeGku0RfCDIrQMzw35bqGL57r4=",
+        "owner": "logos-fleet",
         "repo": "logos-sdk-rust",
-        "rev": "d2d9560e07e66a01df5603074b41fe67db8ba013",
+        "rev": "be9de046836ed1eaeef95ffa3db2845a534982c2",
         "type": "github"
       },
       "original": {
-        "owner": "logos-co",
+        "owner": "logos-fleet",
         "repo": "logos-sdk-rust",
-        "rev": "d2d9560e07e66a01df5603074b41fe67db8ba013",
+        "rev": "be9de046836ed1eaeef95ffa3db2845a534982c2",
         "type": "github"
       }
     },

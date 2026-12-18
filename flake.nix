@@ -9,7 +9,7 @@
   inputs = {
     logos-sdk-common.url = "github:logos-co/logos-sdk-common/515dd92de549d66792483e4f335bb1c69dcc402e";
     logos-sdk-rust = {
-      url = "github:logos-co/logos-sdk-rust/d2d9560e07e66a01df5603074b41fe67db8ba013";
+      url = "github:logos-fleet/logos-sdk-rust/be9de046836ed1eaeef95ffa3db2845a534982c2";
       inputs.logos-sdk-common.follows = "logos-sdk-common";
     };
     nixpkgs.follows = "logos-sdk-common/nixpkgs";
