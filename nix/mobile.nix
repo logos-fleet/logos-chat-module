@@ -35,7 +35,7 @@ let
       extraRustflags = lib.optionalString (lib.hasSuffix "android" target)
         ''--cfg getrandom_backend="linux_getrandom"'';
       # iOS: rustls-platform-verifier / keychain reach Security and CoreFoundation.
-      allowNeeded = [
+      allowNeeded = lib.optionals (!lib.hasSuffix "android" target) [
         "/System/Library/Frameworks/Security.framework/Security"
         "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
       ];

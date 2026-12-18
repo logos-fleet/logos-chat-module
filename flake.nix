@@ -9,6 +9,8 @@
   inputs = {
     logos-sdk-common.url = "github:logos-co/logos-sdk-common/515dd92de549d66792483e4f335bb1c69dcc402e";
     logos-sdk-rust = {
+      # logos-co/logos-sdk-rust's pending feat/mobile-allow-needed (mkLogosRustModule allowNeeded,
+      # extraRustflags), from the logos-fleet fork: re-pin to logos-co once it merges.
       url = "github:logos-fleet/logos-sdk-rust/be9de046836ed1eaeef95ffa3db2845a534982c2";
       inputs.logos-sdk-common.follows = "logos-sdk-common";
     };
@@ -34,6 +36,25 @@
       ];
       forAllSystems = f: lib.genAttrs systems f;
 
+      # Stage `rust-lib` beside the pinned `logos-sdk-rust` source tree so
+      # `logos-sdk = { path = "../logos-sdk-rust/crates/logos-sdk" }` resolves offline.
+      # One definition for the desktop crate and the phone builds.
+      crateSrcFor =
+        pkgs:
+        pkgs.runCommand "chat-module-crate-src" { } ''
+          mkdir -p $out
+          cp -r ${./rust-lib} $out/rust-lib
+          cp -r ${logos-sdk-rust} $out/logos-sdk-rust
+          chmod -R u+w $out
+        '';
+      # The git dependencies' hashes (rust-lib/Cargo.lock), for every build of the crate.
+      cargoOutputHashes = {
+        "account-0.1.0" = "sha256-Jib4BvKDf53ExY7dBFQ5b3wmOFqWa3sFbUECoEZB3Qs=";
+        "chat-proto-0.1.0" = "sha256-us6pALoS4w3vPMMH8l1/Yk7M3MxR2z3KbSEFtDsPEOw=";
+        "de-mls-4.0.0" = "sha256-lguItArORC12PM/wRApkDQjLaaF5y+pyYOv6zJS1eBE=";
+        "sds-0.1.0" = "sha256-GyguZBTRWqnLQ7LK8DmSVrTtgetGxwvkBi28qFtRSz0=";
+      };
+
       # Phone builds (core-phase plan step 5): nix/mobile.nix.
       mobileFor =
         system:
@@ -46,18 +67,8 @@
         import ./nix/mobile.nix {
           inherit system pkgs;
           logosSdkRust = logos-sdk-rust;
-          crateSrc = pkgs.runCommand "chat-module-crate-src" { } ''
-            mkdir -p $out
-            cp -r ${./rust-lib} $out/rust-lib
-            cp -r ${logos-sdk-rust} $out/logos-sdk-rust
-            chmod -R u+w $out
-          '';
-          outputHashes = {
-                  "account-0.1.0" = "sha256-Jib4BvKDf53ExY7dBFQ5b3wmOFqWa3sFbUECoEZB3Qs=";
-                  "chat-proto-0.1.0" = "sha256-us6pALoS4w3vPMMH8l1/Yk7M3MxR2z3KbSEFtDsPEOw=";
-                  "de-mls-4.0.0" = "sha256-lguItArORC12PM/wRApkDQjLaaF5y+pyYOv6zJS1eBE=";
-                  "sds-0.1.0" = "sha256-GyguZBTRWqnLQ7LK8DmSVrTtgetGxwvkBi28qFtRSz0=";
-                };
+          crateSrc = crateSrcFor pkgs;
+          outputHashes = cargoOutputHashes;
         };
 
       perSystem =
@@ -107,14 +118,7 @@
             exec ${pkgs.stdenv.cc}/bin/cc "''${args[@]}"
           '';
 
-          # Stage `rust-lib` beside the pinned `logos-sdk-rust` source tree so
-          # `logos-sdk = { path = "../logos-sdk-rust/crates/logos-sdk" }` resolves offline.
-          crateSrc = pkgs.runCommand "chat-module-crate-src" { } ''
-            mkdir -p $out
-            cp -r ${./rust-lib} $out/rust-lib
-            cp -r ${logos-sdk-rust} $out/logos-sdk-rust
-            chmod -R u+w $out
-          '';
+          crateSrc = crateSrcFor pkgs;
 
           crate = rustPlatform.buildRustPackage {
             pname = "chat-module-crate";
@@ -124,12 +128,7 @@
             buildAndTestSubdir = "rust-lib";
             cargoLock = {
               lockFile = ./rust-lib/Cargo.lock;
-              outputHashes = {
-                "account-0.1.0" = "sha256-Jib4BvKDf53ExY7dBFQ5b3wmOFqWa3sFbUECoEZB3Qs=";
-                "chat-proto-0.1.0" = "sha256-us6pALoS4w3vPMMH8l1/Yk7M3MxR2z3KbSEFtDsPEOw=";
-                "de-mls-4.0.0" = "sha256-lguItArORC12PM/wRApkDQjLaaF5y+pyYOv6zJS1eBE=";
-                "sds-0.1.0" = "sha256-GyguZBTRWqnLQ7LK8DmSVrTtgetGxwvkBi28qFtRSz0=";
-              };
+              outputHashes = cargoOutputHashes;
             };
             cargoBuildFlags = [ "--lib" ];
             nativeBuildInputs = with pkgs; [
